@@ -1,18 +1,20 @@
 package com.mbta.tid.mbta_app.android.liveUpdate
 
 import com.mbta.tid.mbta_app.model.Route
+import com.mbta.tid.mbta_app.model.RouteStopPageFilters
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.response.GlobalResponse
 import com.mbta.tid.mbta_app.viewModel.MapViewModel
-import com.mbta.tid.mbta_app.viewModel.StopDetailsViewModel
+import com.mbta.tid.mbta_app.viewModel.StopCentricViewModel
 import com.mbta.tid.mbta_app.viewModel.TripDetailsViewModel
 
 /**
  * Finds the open trip page without changes to upstream UI code.
  *
  * The map view model is in "trip selected" on the trip page (SheetRoutes.TripDetails) and on stop
- * details with a trip selected. The trip details view model's context tells them apart: upstream's
- * TripDetailsView sets it when either page opens, and it holds the filter of that page.
+ * details (SheetRoutes.RouteStop) with a trip selected. The trip details view model's context tells
+ * them apart: upstream's TripDetailsView sets it when either page opens, and it holds the filter of
+ * that page.
  *
  * Don't use `TripSelected.following`. It turns false on the trip page when the user moves the map.
  */
@@ -36,11 +38,13 @@ object TripPage {
 }
 
 /**
- * Finds an open stop details page (SheetRoutes.StopDetails) without changes to upstream UI code.
+ * Finds an open stop details page without changes to upstream UI code. "Stop details" here means
+ * either of upstream's stop pages: the stop overview (SheetRoutes.StopOverview, all routes) and the
+ * route stop page (SheetRoutes.RouteStop, one route and direction, maybe with a trip selected).
  *
- * The map view model is in "stop selected", or "trip selected" off the trip page, exactly when stop
- * details is open. The stop details view model keeps its last filters after the page closes, so
- * both are needed.
+ * The map view model is in "stop selected", or "trip selected" off the trip page, exactly when a
+ * stop page is open. Upstream's stop-centric view model serves both pages and keeps its last
+ * filters after the page closes, so both are needed.
  */
 object StationPage {
     fun isStopDetails(
@@ -59,7 +63,7 @@ object StationPage {
      */
     fun isOpen(
         isStopDetails: Boolean,
-        stopDetailsState: StopDetailsViewModel.State,
+        stopDetailsState: StopCentricViewModel.State,
         stationIds: Set<String>,
         global: GlobalResponse?,
     ): Boolean = isOpen(isStopDetails, stopDetailsStopId(stopDetailsState), stationIds, global)
@@ -76,9 +80,9 @@ object StationPage {
         return LiveUpdateDeepLink.stationId(stopId, global) in stationIds
     }
 
-    /** The stop of the stop details page, or null until its route data loads. */
-    fun stopDetailsStopId(stopDetailsState: StopDetailsViewModel.State): String? =
-        stopDetailsState.routeData?.filters?.stopId
+    /** The stop of the stop page, or null until its route data loads. */
+    fun stopDetailsStopId(stopDetailsState: StopCentricViewModel.State): String? =
+        stopDetailsState.routeData?.filteredWith?.stopId
 
     /**
      * The filter of the trip selected on stop details, so the overlay can offer "Track" on the
@@ -93,12 +97,14 @@ object StationPage {
     fun trackableFilter(
         isStopDetails: Boolean,
         tripState: TripDetailsViewModel.State,
-        stopDetailsState: StopDetailsViewModel.State,
+        stopDetailsState: StopCentricViewModel.State,
     ): TripDetailsPageFilter? {
-        if (!isStopDetails || tripState.context != TripDetailsViewModel.Context.StopDetails) {
+        if (!isStopDetails || tripState.context != TripDetailsViewModel.Context.RouteStop) {
             return null
         }
-        val focused = stopDetailsState.routeData?.filters?.tripFilter ?: return null
+        // Only the route stop page selects a trip. The stop overview has no trip filter.
+        val routeStopFilters = stopDetailsState.routeData?.filteredWith as? RouteStopPageFilters
+        val focused = routeStopFilters?.tripFilter ?: return null
         val tripData = tripState.tripData ?: return null
         return tripData.tripFilter.takeIf {
             tripData.trip?.id == it.tripId &&
@@ -144,7 +150,7 @@ internal data class OverlayPage(
         fun from(
             mapState: MapViewModel.State,
             tripState: TripDetailsViewModel.State,
-            stopDetailsState: StopDetailsViewModel.State,
+            stopDetailsState: StopCentricViewModel.State,
         ): OverlayPage {
             val tripPageOpen = TripPage.isOpen(mapState, tripState)
             val tripData = tripState.tripData?.takeIf { tripPageOpen }

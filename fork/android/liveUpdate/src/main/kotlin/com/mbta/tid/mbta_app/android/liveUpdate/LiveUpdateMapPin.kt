@@ -44,7 +44,7 @@ internal object LiveUpdateMapPin {
         val upstream =
             StopLayerGenerator.createStopLayers(
                     colorPalette,
-                    StopLayerGenerator.State.StopDetails(stationId),
+                    StopLayerGenerator.State.StopOverview(stationId),
                 )
                 .lastOrNull { it.id.endsWith(UpstreamContract.SELECTED_PIN_LAYER_SUFFIX) }
         return upstream?.withId(LAYER_ID)

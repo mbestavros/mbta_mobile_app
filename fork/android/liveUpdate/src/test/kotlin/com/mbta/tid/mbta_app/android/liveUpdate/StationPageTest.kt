@@ -2,10 +2,10 @@ package com.mbta.tid.mbta_app.android.liveUpdate
 
 import com.mbta.tid.mbta_app.model.LocationType
 import com.mbta.tid.mbta_app.model.ObjectCollectionBuilder
-import com.mbta.tid.mbta_app.model.StopDetailsPageFilters
+import com.mbta.tid.mbta_app.model.StopOverviewPageFilters
 import com.mbta.tid.mbta_app.model.response.GlobalResponse
 import com.mbta.tid.mbta_app.viewModel.MapViewModel
-import com.mbta.tid.mbta_app.viewModel.StopDetailsViewModel
+import com.mbta.tid.mbta_app.viewModel.StopCentricViewModel
 import com.mbta.tid.mbta_app.viewModel.TripDetailsViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,11 +45,11 @@ class StationPageTest {
         StationPage.trackedStationIds(request.withDestination(destinationPlatform.id, 50), global)
 
     private fun stopDetails(stopId: String?) =
-        StopDetailsViewModel.State(
+        StopCentricViewModel.State(
             routeData =
                 stopId?.let {
-                    StopDetailsViewModel.RouteData.Unfiltered(
-                        StopDetailsPageFilters(it, null, null),
+                    StopCentricViewModel.RouteData.StopOverview(
+                        StopOverviewPageFilters(it),
                         emptyList(),
                     )
                 },

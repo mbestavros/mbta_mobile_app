@@ -13,6 +13,8 @@ import com.mbta.tid.mbta_app.android.location.LocationDataManager
 import com.mbta.tid.mbta_app.android.location.ViewportProvider
 import com.mbta.tid.mbta_app.android.map.HomeMapView
 import com.mbta.tid.mbta_app.android.map.ManageMapboxConfig
+import com.mbta.tid.mbta_app.android.map.toMapbox
+import com.mbta.tid.mbta_app.map.MapDefaults
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.response.AlertsStreamDataResponse
 import com.mbta.tid.mbta_app.routes.SheetRoutes
@@ -90,8 +92,8 @@ internal fun LiveTripMap(
 
     val mapViewportState = rememberMapViewportState {
         setCameraOptions {
-            center(ViewportProvider.Companion.Defaults.center)
-            zoom(ViewportProvider.Companion.Defaults.zoom)
+            center(MapDefaults.center.toMapbox())
+            zoom(MapDefaults.zoom)
             pitch(0.0)
             bearing(0.0)
         }

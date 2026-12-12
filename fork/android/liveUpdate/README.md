@@ -84,7 +84,10 @@ The feature uses these upstream APIs. If upstream changes one, the fork does not
 
 - `ITripDetailsViewModel.models` (`context`, `tripData.tripFilter`, `tripData.trip`),
   `IMapViewModel.models` (`LayerState.StopSelected`, `LayerState.TripSelected`,
-  `LayerState.Overview`) and `IStopDetailsViewModel.models` (`routeData.filters.stopId`).
+  `LayerState.Overview`) and `IStopCentricViewModel.models` (`routeData.filteredWith.stopId`, and
+  `RouteStopPageFilters.tripFilter` for a trip selected on the route stop page).
+- `SheetRoutes.StopOverview` and `SheetRoutes.RouteStop`, upstream's two stop pages since 2.2.3.
+  The feature treats both as "stop details". A stop tapped on the trip page opens `StopOverview`.
 - `makeNativeModule`, `ErrorBannerStateRepository`, `DebugRepository`, and the repository
   interfaces for trips, trip predictions, vehicles and global data.
 - `TripDetailsStopList.fromPieces`, `TripDetailsStopList.splitForTarget` and `Stop.resolveParent`.
@@ -98,9 +101,10 @@ The feature uses these upstream APIs. If upstream changes one, the fork does not
 - For its map: the `MapViewModel` constructor, the `coroutineDispatcherDefault` Koin name,
   `IMapViewModel` (`setViewportManager`, `alertsChanged`, `selectedVehicleUpdated`,
   `tripStopsUpdated`), `TripDetailsViewModel.MapUpdate`, and in `androidApp`: `HomeMapView`,
-  `ViewportProvider`, `LocationDataManager`, `ManageMapboxConfig`, the `component.sheet`
+  `ViewportProvider`, `MapDefaults` (`center`, `zoom`) with `Point.toMapbox()`,
+  `LocationDataManager`, `ManageMapboxConfig`, the `component.sheet`
   `BottomSheetScaffold` and `SheetValue`, `DragHandle`, and `SettingsCache` with `Settings.HideMaps`.
-- `StopLayerGenerator.createStopLayers`, `StopLayerGenerator.State.StopDetails`,
+- `StopLayerGenerator.createStopLayers`, `StopLayerGenerator.State.StopOverview`,
   `StopFeaturesBuilder.stopSourceId`, the `SymbolLayer` style model, `ColorPalette`, and in
   `androidApp`, `SymbolLayer.toMapbox()` and `MapLayerManager.puckAnchorLayerId`.
 - In `androidApp`: `appVariant`, `decodeMessage`, `Socket.wrapped()`, `MainActivity`
@@ -134,7 +138,7 @@ what guards it. Start there when a contract breaks, and add a new contract there
 | `LiveTripMap` connects `HomeMapView` to its view model as `ContentView` and `MapAndSheetPage` do: `setViewportManager` before the first `navChanged`, and the trip details `mapUpdates` forwarded to `selectedVehicleUpdated` and `tripStopsUpdated`. If upstream adds a call to that glue, the fork's map lacks it and still compiles. | `LiveTripMapTest` runs the real `HomeMapView` (without Mapbox) and checks the calls and their order. `MirroredUpstreamTest` fingerprints the glue in `ContentView` and `MapAndSheetPage` and fails when it changes. |
 | Opened from the notification in a new process, `LiveTripActivity` runs without `MainActivity`. It repeats what `MainActivity.onCreate` and `ContentView` set up that the page needs: the controller (`LiveUpdateBootstrap.start`), the socket's error, attach and detach handlers and logging (`LiveTripSocketSetup`, once per process), error banner backgrounding, the display cutout mode and the Mapbox config. It doesn't start Sentry, which `MainActivity` starts. | `LiveTripExitTest` checks the socket handlers. `MirroredUpstreamTest` fingerprints `MainActivity.onCreate` and the `ContentView` blocks. Run phone step 8's cold start. |
 | The page builds its view models with positional `get()` calls and the `coroutineDispatcherDefault` and `coroutineDispatcherIO` qualifiers. The compiler checks neither against upstream's Koin module. | `LiveTripKoinContractTest` builds them from upstream's real modules, started as `MainApplication` starts them. |
-| What `MapViewModel.LayerState` (`StopSelected`, `TripSelected`, `Overview`) means on each page, read by `TripPage`, `StationPage` and the overlay. | Not checked against a real `MapViewModel`. The tests build the states by hand. Run phone steps 4, 5 and 8 after a rebase. |
+| What `MapViewModel.LayerState` (`StopSelected`, `TripSelected`, `Overview`) means on each page, read by `TripPage`, `StationPage` and the overlay. Since 2.2.3, `StopOverview` maps to `StopSelected`, and `RouteStop` to `StopSelected` or, with a trip selected, `TripSelected`. | Not checked against a real `MapViewModel`. The tests build the states by hand. Run phone steps 4, 5 and 8 after a rebase. |
 | `TAB_BAR_HEIGHT` (72 dp) guesses the height of upstream's bottom tab row. The pill sits above it on the map overview. | Not checked. Look at the pill above the tabs after a rebase. |
 
 A runtime check that fails logs an error, adds a `contract_violation check=<name> detail=<why>`
@@ -150,8 +154,9 @@ Run the feature tests (the loader must be active, see [fork/README.md](../../REA
 ./gradlew -I fork/android/fork.init.gradle :androidApp:testStagingDebugUnitTest --tests '*liveUpdate*'
 ```
 The Compose UI tests (`LiveUpdateOverlayAccessibilityTest`) run on Robolectric. The first run
-downloads Robolectric's Android runtime jar. The Robolectric tests pin `sdk = [35]`: Robolectric's
-SDK 36 runtime needs Java 21, and CI uses Java 17 from `.tool-versions`.
+downloads Robolectric's Android runtime jar. The Robolectric tests pin `sdk = [35]`. The pin dates
+from when CI used Java 17 (Robolectric's SDK 36 runtime needs Java 21). Since upstream 2.2.3,
+`.tool-versions` has Java 25, so the pin can be lifted.
 
 `UpstreamContractTest`, `TripDetailsViewContractTest` and `LiveTripKoinContractTest` run real
 upstream code (see "Upstream contracts"). If one fails after a rebase, upstream changed a behavior

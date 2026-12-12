@@ -2,13 +2,16 @@ package com.mbta.tid.mbta_app.android.liveUpdate
 
 import com.mbta.tid.mbta_app.model.ObjectCollectionBuilder
 import com.mbta.tid.mbta_app.model.Route
-import com.mbta.tid.mbta_app.model.StopDetailsPageFilters
+import com.mbta.tid.mbta_app.model.RouteCardData
+import com.mbta.tid.mbta_app.model.RouteStopFilter
+import com.mbta.tid.mbta_app.model.RouteStopPageFilters
+import com.mbta.tid.mbta_app.model.StopOverviewPageFilters
 import com.mbta.tid.mbta_app.model.TripDetailsFilter
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.Vehicle
-import com.mbta.tid.mbta_app.model.stopDetailsPage.TripData
+import com.mbta.tid.mbta_app.model.tripDetailsPage.TripData
 import com.mbta.tid.mbta_app.viewModel.MapViewModel
-import com.mbta.tid.mbta_app.viewModel.StopDetailsViewModel
+import com.mbta.tid.mbta_app.viewModel.StopCentricViewModel
 import com.mbta.tid.mbta_app.viewModel.TripDetailsViewModel
 import com.mbta.tid.mbta_app.viewModel.TripDetailsViewModel.Context
 import org.junit.Assert.assertEquals
@@ -58,7 +61,7 @@ class TripPageTest {
     fun `filter is only returned on the trip page`() {
         assertEquals(filterA, TripPage.trackableFilter(true, state(filterA, Context.TripDetails)))
         assertNull(TripPage.trackableFilter(false, state(filterA, Context.TripDetails)))
-        assertNull(TripPage.trackableFilter(true, state(filterA, Context.StopDetails)))
+        assertNull(TripPage.trackableFilter(true, state(filterA, Context.RouteStop)))
         assertNull(TripPage.trackableFilter(true, state(null, Context.TripDetails)))
     }
 
@@ -96,13 +99,26 @@ class TripPageTest {
     /** Stop details' focus on [filterA]'s trip and vehicle. */
     private val focusA = TripDetailsFilter(filterA.tripId, filterA.vehicleId, filterA.stopSequence)
 
+    private val red = objects.route { id = "Red" }
+
+    /**
+     * A stop page at [stopId]. With a [focus], it is the route stop page with that trip selected
+     * (only that page selects trips). Without one, it is the stop overview.
+     */
     private fun stopDetails(stopId: String, focus: TripDetailsFilter? = null) =
-        StopDetailsViewModel.State(
+        StopCentricViewModel.State(
             routeData =
-                StopDetailsViewModel.RouteData.Unfiltered(
-                    StopDetailsPageFilters(stopId, null, focus),
-                    emptyList(),
-                ),
+                if (focus == null) {
+                    StopCentricViewModel.RouteData.StopOverview(
+                        StopOverviewPageFilters(stopId),
+                        emptyList(),
+                    )
+                } else {
+                    StopCentricViewModel.RouteData.RouteStop(
+                        RouteStopPageFilters(stopId, RouteStopFilter(red.id, 0), focus),
+                        RouteCardData.RouteStopData(red, objects.stop { id = stopId }, emptyList()),
+                    )
+                },
         )
 
     @Test
@@ -137,7 +153,7 @@ class TripPageTest {
                 layersInitialized = true,
             )
         val page =
-            OverlayPage.from(map, state(filterA, Context.StopDetails), stopDetails("place-pktrm"))
+            OverlayPage.from(map, state(filterA, Context.RouteStop), stopDetails("place-pktrm"))
 
         assertFalse(page.tripPageOpen)
         assertNull(page.pageTripId)
@@ -153,13 +169,13 @@ class TripPageTest {
         // At a bus origin: no vehicle yet, or the bus is still on its previous trip.
         assertEquals(
             filterA,
-            StationPage.trackableFilter(true, state(filterA, Context.StopDetails), focusedOnA),
+            StationPage.trackableFilter(true, state(filterA, Context.RouteStop), focusedOnA),
         )
         assertEquals(
             filterA,
             StationPage.trackableFilter(
                 true,
-                state(filterA, Context.StopDetails, vehicleTripId = "previousTrip"),
+                state(filterA, Context.RouteStop, vehicleTripId = "previousTrip"),
                 focusedOnA,
             ),
         )
@@ -168,7 +184,7 @@ class TripPageTest {
             filterA,
             StationPage.trackableFilter(
                 true,
-                state(filterA, Context.StopDetails, vehicleTripId = filterA.tripId),
+                state(filterA, Context.RouteStop, vehicleTripId = filterA.tripId),
                 focusedOnA,
             ),
         )
@@ -179,7 +195,7 @@ class TripPageTest {
         val filter =
             StationPage.trackableFilter(
                 true,
-                state(filterA, Context.StopDetails, vehicleTripId = filterA.tripId),
+                state(filterA, Context.RouteStop, vehicleTripId = filterA.tripId),
                 focusedOnA,
             )
         assertEquals("v1", filter?.vehicleId)
@@ -191,30 +207,30 @@ class TripPageTest {
         // The user picked another departure, and the trip model hasn't caught up yet.
         val otherTrip = stopDetails("place-pktrm", TripDetailsFilter("tripB", "v2", 40))
         assertNull(
-            StationPage.trackableFilter(true, state(filterA, Context.StopDetails), otherTrip),
+            StationPage.trackableFilter(true, state(filterA, Context.RouteStop), otherTrip),
         )
         // Same trip, another vehicle tapped on the map.
         val otherVehicle =
             stopDetails("place-pktrm", TripDetailsFilter("tripA", "v2", 30, selectionLock = true))
         assertNull(
-            StationPage.trackableFilter(true, state(filterA, Context.StopDetails), otherVehicle),
+            StationPage.trackableFilter(true, state(filterA, Context.RouteStop), otherVehicle),
         )
     }
 
     @Test
     fun `stop details offers nothing off stop details or before the trip loads`() {
-        val tripModel = state(filterA, Context.StopDetails)
+        val tripModel = state(filterA, Context.RouteStop)
         assertNull(StationPage.trackableFilter(false, tripModel, focusedOnA))
         assertNull(
             StationPage.trackableFilter(true, state(filterA, Context.TripDetails), focusedOnA),
         )
         assertNull(
-            StationPage.trackableFilter(true, state(null, Context.StopDetails), focusedOnA),
+            StationPage.trackableFilter(true, state(null, Context.RouteStop), focusedOnA),
         )
         assertNull(
             StationPage.trackableFilter(
                 true,
-                state(filterA, Context.StopDetails, tripLoaded = false),
+                state(filterA, Context.RouteStop, tripLoaded = false),
                 focusedOnA,
             ),
         )
@@ -232,7 +248,7 @@ class TripPageTest {
         val tripState =
             TripDetailsViewModel.State(
                 tripData = TripData(filterA, trip, null, null, null),
-                context = Context.StopDetails,
+                context = Context.RouteStop,
             )
         val map =
             MapViewModel.State(

@@ -33,7 +33,7 @@ class MirroredUpstreamTest {
                 "$app/MainActivity.kt",
                 Regex("""override fun onCreate\("""),
                 "LiveTripActivity.onCreate",
-                "7f462eef89c1cb71",
+                "6e8799b45d231bab",
             ),
             Mirrored(
                 "ContentView socket handlers",
@@ -56,7 +56,7 @@ class MirroredUpstreamTest {
                 "$app/ContentView.kt",
                 Regex("""val mapViewportState = rememberMapViewportState \{"""),
                 "LiveTripMap's viewport",
-                "1ab9472e94b1f89e",
+                "511b2031b2274932",
             ),
             Mirrored(
                 "ContentView viewport manager",
@@ -70,7 +70,7 @@ class MirroredUpstreamTest {
                 "$app/pages/MapAndSheetPage.kt",
                 Regex("""LaunchedEffect\(mapUpdate\) \{"""),
                 "LiveTripMap's LaunchedEffect(mapUpdate)",
-                "ba5978941fbaff77",
+                "3a5a344c76381df9",
             ),
             Mirrored(
                 "TripDetailsPage",

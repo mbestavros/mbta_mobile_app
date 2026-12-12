@@ -30,7 +30,7 @@ import com.mbta.tid.mbta_app.android.MyApplicationTheme
 import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.android.util.SettingsCache
 import com.mbta.tid.mbta_app.model.Direction
-import com.mbta.tid.mbta_app.model.StopDetailsFilter
+import com.mbta.tid.mbta_app.model.RouteStopFilter
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.Vehicle
 import com.mbta.tid.mbta_app.model.response.AlertsStreamDataResponse
@@ -324,12 +324,11 @@ class LiveTripScreenTest {
 
     @Test
     fun `a tapped stop opens its stop details`() {
-        assertEquals(f.stopC.id, openedStopId(SheetRoutes.StopDetails(f.stopC.id, null, null)))
+        // Upstream's TripDetailsView opens the stop overview for a tapped stop.
+        assertEquals(f.stopC.id, openedStopId(SheetRoutes.StopOverview(f.stopC.id)))
         assertEquals(
             f.stopC.id,
-            openedStopId(
-                SheetRoutes.StopDetails(f.stopC.id, StopDetailsFilter(f.route.id, 0), null),
-            ),
+            openedStopId(SheetRoutes.RouteStop(f.stopC.id, RouteStopFilter(f.route.id, 0), null)),
         )
         assertNull(openedStopId(SheetRoutes.TripDetails(filter)))
     }

@@ -4,9 +4,9 @@ import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.mbta.tid.mbta_app.analytics.MockAnalytics
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
-import com.mbta.tid.mbta_app.android.stopDetails.TripDetailsView
-import com.mbta.tid.mbta_app.android.stopDetails.TripRouteAccents
+import com.mbta.tid.mbta_app.android.tripDetails.TripDetailsView
 import com.mbta.tid.mbta_app.android.util.SettingsCache
+import com.mbta.tid.mbta_app.android.util.TripRouteAccents
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.repositories.IErrorBannerStateRepository
 import com.mbta.tid.mbta_app.repositories.IGlobalRepository
@@ -98,10 +98,10 @@ class TripDetailsViewContractTest {
     }
 
     @Test
-    fun `stop details sets the StopDetails context and its filter`() {
+    fun `stop details sets the RouteStop context and its filter`() {
         val calls = render(isTripDetailsPage = false)
 
-        assertEquals(listOf(TripDetailsViewModel.Context.StopDetails), calls.contexts.distinct())
+        assertEquals(listOf(TripDetailsViewModel.Context.RouteStop), calls.contexts.distinct())
         assertEquals(listOf<TripDetailsPageFilter?>(filter), calls.filters.distinct())
     }
 }

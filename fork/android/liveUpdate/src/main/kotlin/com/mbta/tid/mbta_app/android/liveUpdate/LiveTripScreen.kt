@@ -46,12 +46,12 @@ import com.mbta.tid.mbta_app.android.component.sheet.rememberStandardBottomSheet
 import com.mbta.tid.mbta_app.android.pages.ExplainerPage
 import com.mbta.tid.mbta_app.android.state.getGlobalData
 import com.mbta.tid.mbta_app.android.state.subscribeToAlerts
-import com.mbta.tid.mbta_app.android.stopDetails.TripDetailsView
-import com.mbta.tid.mbta_app.android.stopDetails.TripRouteAccents
 import com.mbta.tid.mbta_app.android.tripDetails.TripDetailsPageHeader
+import com.mbta.tid.mbta_app.android.tripDetails.TripDetailsView
 import com.mbta.tid.mbta_app.android.util.IsLoadingSheetContents
 import com.mbta.tid.mbta_app.android.util.ManageErrorBannerBackgrounding
 import com.mbta.tid.mbta_app.android.util.SettingsCache
+import com.mbta.tid.mbta_app.android.util.TripRouteAccents
 import com.mbta.tid.mbta_app.android.util.fromHex
 import com.mbta.tid.mbta_app.android.util.timer
 import com.mbta.tid.mbta_app.model.Alert
@@ -369,7 +369,13 @@ internal fun LiveTripScreen(
 private val PILL_CLEARANCE = 72.dp
 
 /**
- * The stop that a tap in the trip list opens, or null. Upstream opens stop details for a tapped
- * stop. This page sends the stop to MainActivity, which owns stop details.
+ * The stop that a tap in the trip list opens, or null. Upstream opens the stop's overview
+ * (SheetRoutes.StopOverview) for a tapped stop. This page sends the stop to MainActivity, which
+ * owns the stop pages.
  */
-internal fun openedStopId(route: SheetRoutes): String? = (route as? SheetRoutes.StopDetails)?.stopId
+internal fun openedStopId(route: SheetRoutes): String? =
+    when (route) {
+        is SheetRoutes.StopOverview -> route.stopId
+        is SheetRoutes.RouteStop -> route.stopId
+        else -> null
+    }

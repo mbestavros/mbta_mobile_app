@@ -73,7 +73,7 @@ import com.mbta.tid.mbta_app.map.ColorPalette
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.repositories.IGlobalRepository
 import com.mbta.tid.mbta_app.viewModel.IMapViewModel
-import com.mbta.tid.mbta_app.viewModel.IStopDetailsViewModel
+import com.mbta.tid.mbta_app.viewModel.IStopCentricViewModel
 import com.mbta.tid.mbta_app.viewModel.ITripDetailsViewModel
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
@@ -90,7 +90,7 @@ fun LiveUpdateOverlay(
     controller: LiveUpdateController = koinInject(),
     mapViewModel: IMapViewModel = koinInject(),
     tripDetailsViewModel: ITripDetailsViewModel = koinInject(),
-    stopDetailsViewModel: IStopDetailsViewModel = koinInject(),
+    stopDetailsViewModel: IStopCentricViewModel = koinInject(),
     globalRepository: IGlobalRepository = koinInject(),
 ) {
     val session by controller.session.collectAsState()
