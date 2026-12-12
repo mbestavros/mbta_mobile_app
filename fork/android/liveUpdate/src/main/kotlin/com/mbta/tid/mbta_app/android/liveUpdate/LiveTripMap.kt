@@ -2,6 +2,7 @@ package com.mbta.tid.mbta_app.android.liveUpdate
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,11 +100,13 @@ internal fun LiveTripMap(
         }
     }
     val viewportProvider = remember(mapViewportState) { ViewportProvider(mapViewportState) }
-    // Set during composition: HomeMapView's first navChanged moves the viewport, and the view model
-    // outlives a rotation, which makes a new viewport.
-    remember(mapVM, viewportProvider) {
+    // Set when the composition applies, before any LaunchedEffect body runs: HomeMapView's first
+    // navChanged moves the viewport. The keys set it again after a rotation, which makes a new
+    // viewport while the view model lives on. (Not `remember`: lint's RememberReturnType forbids a
+    // remember that returns Unit.)
+    DisposableEffect(mapVM, viewportProvider) {
         mapVM.setViewportManager(viewportProvider)
-        Unit
+        onDispose {}
     }
     val locationDataManager = remember { LocationDataManager() }
     val isTargetingState = remember { mutableStateOf(false) }
