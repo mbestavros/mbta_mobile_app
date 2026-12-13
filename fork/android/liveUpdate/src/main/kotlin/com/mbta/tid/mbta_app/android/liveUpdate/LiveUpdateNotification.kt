@@ -255,10 +255,11 @@ object LiveUpdateNotification {
 
     /**
      * With [target], opens the tracked trip: MainActivity's stop details with the trip selected, or
-     * [LiveTripActivity] once the rider is aboard.
+     * the trip page layer ([LiveTripLayer]) once the rider is aboard. All open MainActivity, which
+     * is the task's root, so a tap on a running app brings its task to the front.
      *
-     * The system tells PendingIntents apart by their component and data URI too, so each stop link
-     * and the trip page are their own entries, even with one request code. A session uses about two
+     * The system tells PendingIntents apart by their action and data URI too, so each stop link and
+     * the trip page are their own entries, even with one request code. A session uses about two
      * (boarding, then aboard), so this is bounded. Extras are not part of it, so
      * FLAG_UPDATE_CURRENT keeps the trip page's extras current.
      */
@@ -270,10 +271,7 @@ object LiveUpdateNotification {
             target?.intent(context)
                 ?: context.packageManager.getLaunchIntentForPackage(context.packageName)
                 ?: return null
-        // The trip page sets its own flags (see LiveTripActivity.intent).
-        if (target !is LiveUpdateDeepLink.Target.TripPage) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(
             context,
             REQUEST_OPEN,

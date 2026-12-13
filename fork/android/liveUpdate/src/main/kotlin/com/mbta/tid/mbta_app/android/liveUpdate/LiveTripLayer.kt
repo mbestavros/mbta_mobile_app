@@ -1,0 +1,209 @@
+package com.mbta.tid.mbta_app.android.liveUpdate
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.isVisible
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.mbta.tid.mbta_app.android.MainActivity
+import com.mbta.tid.mbta_app.android.MyApplicationTheme
+import com.mbta.tid.mbta_app.model.response.GlobalResponse
+import com.mbta.tid.mbta_app.repositories.IGlobalRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
+
+/**
+ * The fork's trip page for the tracked trip, as a full-screen layer over MainActivity's UI. The
+ * notification and the pill open it once the rider is aboard. Upstream has no deep link to its own
+ * trip page, so the fork hosts upstream's trip view here instead of editing upstream (see
+ * [LiveTripScreen]).
+ *
+ * A layer in MainActivity, not an activity of its own: MainActivity's ContentView, under the layer,
+ * already opens the app's socket, runs the error banner's checks, loads the Mapbox token and starts
+ * Sentry, so the page repeats none of it. Back, and the header's back and close buttons, close the
+ * layer and show MainActivity as the rider left it. Opened by a notification that started
+ * MainActivity, Back opens stop details at the boarding station instead, as Back from upstream's
+ * trip page does. A tap on a stop in the list closes the layer and opens that stop's details.
+ */
+internal object LiveTripLayer {
+    /** The notification's intent action. Upstream's MainActivity ignores it (not ACTION_VIEW). */
+    const val ACTION_OPEN = "com.mbta.tid.mbta_app.android.liveUpdate.OPEN_TRIP"
+    private const val EXTRA_VEHICLE_ID = "liveTrip.vehicleId"
+    private const val EXTRA_COLD_START = "liveTrip.coldStart"
+
+    /**
+     * The trip the layer shows. [coldStart]: the intent started MainActivity, so there was nothing
+     * on screen to go back to.
+     */
+    data class Opened(
+        val request: LiveUpdateRequest,
+        val vehicleId: String?,
+        val coldStart: Boolean = false,
+    )
+
+    /**
+     * Opens the trip page of [request] in MainActivity. Also from a notification, so in a new task
+     * if needed. MainActivity is the task's root and singleTop, so a running one gets the intent.
+     */
+    fun intent(context: Context, request: LiveUpdateRequest, vehicleId: String?): Intent =
+        write(Intent(context, MainActivity::class.java), Opened(request, vehicleId))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    internal fun read(intent: Intent?): Opened? {
+        if (intent?.action != ACTION_OPEN) return null
+        val request = LiveUpdateRequest.readFrom(intent) ?: return null
+        return Opened(
+            request,
+            intent.getStringExtra(EXTRA_VEHICLE_ID),
+            intent.getBooleanExtra(EXTRA_COLD_START, false),
+        )
+    }
+
+    private fun write(intent: Intent, opened: Opened): Intent =
+        opened.request
+            .writeTo(intent.setAction(ACTION_OPEN))
+            .putExtra(EXTRA_VEHICLE_ID, opened.vehicleId)
+            .putExtra(EXTRA_COLD_START, opened.coldStart)
+
+    fun model(activity: MainActivity): LiveTripLayerModel =
+        ViewModelProvider(activity)[LiveTripLayerModel::class.java]
+
+    /**
+     * Opens the layer for the intents MainActivity gets. Call once MainActivity is created. A
+     * recreated activity restores the layer from its saved state, so only a new one reads the
+     * intent that started it.
+     */
+    fun attach(activity: MainActivity, savedInstanceState: Bundle?) {
+        val model = model(activity)
+        if (savedInstanceState == null) {
+            read(activity.intent)?.let { model.open(it.copy(coldStart = true)) }
+        }
+        activity.addOnNewIntentListener { intent -> read(intent)?.let(model::open) }
+    }
+
+    /** The layer's view. It is gone while no trip is open, so touches reach upstream's UI. */
+    fun view(activity: MainActivity): ComposeView {
+        val model = model(activity)
+        val view =
+            ComposeView(activity).apply {
+                setViewCompositionStrategy(
+                    ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
+                )
+                setContent { MyApplicationTheme { LiveTripLayerContent(activity, model) } }
+            }
+        view.isVisible = model.opened.value != null
+        activity.lifecycleScope.launch {
+            model.opened.collect { view.isVisible = it != null }
+        }
+        return view
+    }
+
+    /**
+     * Where Back goes: null to show MainActivity as the rider left it. After a cold start there was
+     * nothing on screen, so Back opens stop details at the boarding station.
+     */
+    internal fun backLink(opened: Opened?, global: GlobalResponse?): LiveUpdateDeepLink.Link? =
+        if (opened != null && opened.coldStart) {
+            LiveUpdateDeepLink.boardingLink(opened.request, global)
+        } else {
+            null
+        }
+
+    internal fun save(opened: Opened): Intent = write(Intent(), opened)
+}
+
+/**
+ * Which trip the layer shows, for one MainActivity. It survives rotation and, through the saved
+ * state, process death. The trip page's own view models live in [storeOwner], which is cleared when
+ * the layer closes or opens another trip.
+ */
+internal class LiveTripLayerModel(private val saved: SavedStateHandle) : ViewModel() {
+    private val _opened = MutableStateFlow(saved.get<Intent>(KEY)?.let(LiveTripLayer::read))
+    val opened: StateFlow<LiveTripLayer.Opened?> = _opened.asStateFlow()
+
+    private var store = ViewModelStore()
+    val storeOwner =
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore
+                get() = store
+        }
+
+    fun open(opened: LiveTripLayer.Opened) {
+        val current = _opened.value
+        if (current != null && current.request.tripId != opened.request.tripId) resetStore()
+        // A tap on the notification while the layer is open keeps how it was opened.
+        val next = if (current != null) opened.copy(coldStart = current.coldStart) else opened
+        _opened.value = next
+        saved[KEY] = LiveTripLayer.save(next)
+    }
+
+    fun close() {
+        _opened.value = null
+        saved.remove<Intent>(KEY)
+        resetStore()
+    }
+
+    private fun resetStore() {
+        store.clear()
+        store = ViewModelStore()
+    }
+
+    override fun onCleared() {
+        store.clear()
+    }
+
+    private companion object {
+        const val KEY = "liveTrip.opened"
+    }
+}
+
+@Composable
+private fun LiveTripLayerContent(
+    activity: MainActivity,
+    model: LiveTripLayerModel,
+    globalRepository: IGlobalRepository = koinInject(),
+) {
+    val opened by model.opened.collectAsState()
+    val current = opened ?: return
+
+    /** Closes the layer, then opens [link] in MainActivity, under the layer. */
+    fun leave(link: LiveUpdateDeepLink.Link?) {
+        model.close()
+        if (link != null) {
+            activity.deepLinkStateFlow.value = link.state
+            SentLinks.sent(link)
+        }
+    }
+    fun back() = leave(LiveTripLayer.backLink(current, globalRepository.state.value))
+
+    // Added after upstream's handlers, while the layer is open, so Back reaches this one first.
+    BackHandler(onBack = ::back)
+    CompositionLocalProvider(LocalViewModelStoreOwner provides model.storeOwner) {
+        // Another trip gets a new page, with new view models.
+        key(current.request.tripId) {
+            LiveTripRoute(
+                current.request,
+                current.vehicleId,
+                onBack = ::back,
+                onOpenStop = { leave(LiveUpdateDeepLink.stopLink(it)) },
+            )
+        }
+    }
+}

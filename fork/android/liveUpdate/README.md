@@ -21,7 +21,7 @@ notification with a progress bar.
   - While you wait for the vehicle, they open stop details for the boarding station with the trip
     selected, so you can also see other departures.
   - After the vehicle leaves the boarding station, you are on it. They open the fork's trip page
-    (`LiveTripActivity`): upstream's map with upstream's trip sheet over it. It targets the
+    (`LiveTripLayer`, a full-screen layer over `MainActivity`'s content): upstream's map with upstream's trip sheet over it. It targets the
     destination, so upstream's list marks it and the map pins it and fits the vehicle and the
     destination. The map shows only the tracked vehicle, and not your location. With upstream's
     "Hide maps" setting, the list fills the screen. While the trip is tracked, the page follows a new
@@ -74,8 +74,8 @@ The feature does not change upstream. Everything is in this folder:
 | `LiveUpdateInitializer` | A content provider that starts the feature after `Application.onCreate` |
 | `TripPage` | Reads the map and trip details view models to find the open trip page. It uses the trip details `context`, not `following`, which turns off when you move the map. |
 | `LiveUpdateOverlayInstaller` | Adds the pill above `MainActivity`'s content |
-| `LiveUpdateDeepLink` | Opens the trip: stop details with the app's stop deep link, as an `ACTION_VIEW` intent to `MainActivity`, or the trip page in `LiveTripActivity` |
-| `LiveTripActivity`, `LiveTripScreen` | The fork's trip page, declared in the feature manifest (`exported=false`). It hosts upstream's `TripDetailsView` with its own `TripDetailsViewModel` and `TripDetailsPageViewModel`, not the Koin singletons, so upstream's trip page keeps its own trip. It opens the app's socket while it is resumed, as `ContentView` does for `MainActivity`. |
+| `LiveUpdateDeepLink` | Opens the trip: stop details with the app's stop deep link, as an `ACTION_VIEW` intent to `MainActivity`, or the trip page with a `LiveTripLayer.ACTION_OPEN` intent to `MainActivity` |
+| `LiveTripLayer`, `LiveTripScreen` | The fork's trip page, a `ComposeView` added over `MainActivity`'s content by `LiveUpdateOverlayInstaller` and shown while `LiveTripLayerModel.opened` is set. It reads `ACTION_OPEN` intents in `onCreate` and through `addOnNewIntentListener`, and keeps the open trip in saved state. It hosts upstream's `TripDetailsView` with its own `TripDetailsViewModel` and `TripDetailsPageViewModel` in the layer's own `ViewModelStore`, cleared on close, not the Koin singletons, so upstream's trip page keeps its own trip. `MainActivity` and `ContentView` run under it, so the socket, error banner backgrounding, Sentry and the Mapbox config are upstream's own. |
 | `LiveTripMap` | Upstream's `HomeMapView` with the page's own `MapViewModel`, so MainActivity's map keeps its state. It copies upstream's glue from `ContentView` and `MapAndSheetPage`: the viewport, and the trip details view model's map updates. |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |
 | `LiveUpdateService` | A foreground service with its own websocket. The app closes its socket in the background. |
@@ -105,7 +105,7 @@ The feature uses these upstream APIs. If upstream changes one, the fork does not
   `IMapViewModel` (`setViewportManager`, `alertsChanged`, `selectedVehicleUpdated`,
   `tripStopsUpdated`), `TripDetailsViewModel.MapUpdate`, and in `androidApp`: `HomeMapView`,
   `ViewportProvider`, `MapDefaults` (`center`, `zoom`) with `Point.toMapbox()`,
-  `LocationDataManager`, `ManageMapboxConfig`, the `component.sheet`
+  `LocationDataManager`, the `component.sheet`
   `BottomSheetScaffold` and `SheetValue`, `DragHandle`, and `SettingsCache` with `Settings.HideMaps`.
 - `StopLayerGenerator.createStopLayers`, `StopLayerGenerator.State.StopOverview`,
   `StopFeaturesBuilder.stopSourceId`, the `SymbolLayer` style model, `ColorPalette`, and in
@@ -139,7 +139,7 @@ what guards it. Start there when a contract breaks, and add a new contract there
 | Only the map and sheet page handles deep links, on its next frame. The More page ignores them. "Return to trip tracking" sets the link, and the fork's trip page sends links for Back from a cold start and for a tapped stop. Both record the link in `SentLinks`. | 1.5 seconds after `MainActivity` shows, the overlay checks a link still pending with `pendingLinkOutcome`. From a screen where the map shows its overview, the More page may be open, so the overlay restarts `MainActivity` with the link as a new task. This drops the saved navigation state and opens the map and sheet page. From any other screen, it is runtime check `deep_link_unhandled`. |
 | `LiveTripScreen` rebuilds upstream's `TripDetailsPage` (its `LaunchedEffect`s and layout) around `TripDetailsView`. `TripDetailsView` must use the view model it is given. The app's socket must open only while an activity attaches it, and the error banner shows only errors for the sheet route set with `setSheetRoute`. | `LiveTripScreenTest` renders it with the real `TripDetailsView` and checks the context, the filters, the socket attach and the sheet route. `MirroredUpstreamTest` fingerprints upstream's `TripDetailsPage` and fails when it changes. |
 | `LiveTripMap` connects `HomeMapView` to its view model as `ContentView` and `MapAndSheetPage` do: `setViewportManager` before the first `navChanged`, and the trip details `mapUpdates` forwarded to `selectedVehicleUpdated` and `tripStopsUpdated`. If upstream adds a call to that glue, the fork's map lacks it and still compiles. | `LiveTripMapTest` runs the real `HomeMapView` (without Mapbox) and checks the calls and their order. `MirroredUpstreamTest` fingerprints the glue in `ContentView` and `MapAndSheetPage` and fails when it changes. |
-| Opened from the notification in a new process, `LiveTripActivity` runs without `MainActivity`. It repeats what `MainActivity.onCreate` and `ContentView` set up that the page needs: the controller (`LiveUpdateBootstrap.start`), the socket's error, attach and detach handlers and logging (`LiveTripSocketSetup`, once per process), error banner backgrounding, the display cutout mode and the Mapbox config. It doesn't start Sentry, which `MainActivity` starts. | `LiveTripExitTest` checks the socket handlers. `MirroredUpstreamTest` fingerprints `MainActivity.onCreate` and the `ContentView` blocks. Run phone step 8's cold start. |
+| The trip page is a layer over `MainActivity`, so it relies on `MainActivity` being the task's `singleTop` root (a notification tap reaches the running one through `onNewIntent`), on `handleIntent` ignoring intents that are not `ACTION_VIEW` (it only clears the pending deep link), and on `ContentView` attaching the socket and loading the Mapbox config under the layer. | `LiveUpdateDeepLinkIntentTest` checks the manifest's launch mode and the intent. `LiveTripLayerTest` checks reading the intent and the saved state. Run phone step 8's cold start and a rotation. |
 | The page builds its view models with positional `get()` calls and the `coroutineDispatcherDefault` and `coroutineDispatcherIO` qualifiers. The compiler checks neither against upstream's Koin module. | `LiveTripKoinContractTest` builds them from upstream's real modules, started as `MainApplication` starts them. |
 | What `MapViewModel.LayerState` (`StopSelected`, `TripSelected`, `Overview`) means on each page, read by `TripPage`, `StationPage` and the overlay. Since 2.2.3, `StopOverview` maps to `StopSelected`, and `RouteStop` to `StopSelected` or, with a trip selected, `TripSelected`. | Not checked against a real `MapViewModel`. The tests build the states by hand. Run phone steps 4, 5 and 8 after a rebase. |
 | `TAB_BAR_HEIGHT` (72 dp) guesses the height of upstream's bottom tab row. The pill sits above it on the map overview. | Not checked. Look at the pill above the tabs after a rebase. |
@@ -218,21 +218,18 @@ Test on a phone:
 ## Known limitations
 - The Live Update does not show service alerts. The trip page still shows them.
 - The Live Update strings are in English only.
-- Back or a tapped stop leaves the fork's trip page for `MainActivity`. Back from there does not
-  return to it.
-- Opened in a new process, the fork's trip page doesn't start Sentry, which `MainActivity` starts.
-  Crashes there before `MainActivity` opens are not reported to Sentry.
-- The fork's trip page has its own map, so a second Mapbox map is in memory while `MainActivity`
-  is in the back stack. It loads the rail shapes again (the repository caches them).
-  Measured 2026-12-13 (devOrange debug build, Pixel with 16 GB, `dumpsys meminfo` total PSS):
+- Back or a tapped stop closes the fork's trip page. Back from `MainActivity` does not return to it.
+- The fork's trip page has its own map, so a second Mapbox map is in memory while it is open over
+  `MainActivity`'s map. It loads the rail shapes again (the repository caches them).
+  Measured 2026-12-13, when the page was still its own activity (devOrange debug build, Pixel with
+  16 GB, `dumpsys meminfo` total PSS):
   | State | MainActivity only | With the trip page | Trip page cost |
   |---|---|---|---|
   | Foreground | 680–760 MB | 950–980 MB | about 200 MB (native +130, GL +70) |
   | Background (Home, tracking on) | 530 MB | 680 MB | about 150 MB (native +120) |
 
-  Closing the page gives it all back: after 5 open/close cycles the process settled at 745 MB with
-  one activity, so nothing leaks. The closed page's activity lingers until the next GC (up to about
-  30 s). The Live Update's foreground service keeps the process from being killed early, so
+  Closing the page gave it all back: after 5 open/close cycles the process settled at 745 MB, so
+  nothing leaked. The Live Update's foreground service keeps the process from being killed early, so
   this matters most on phones with little RAM.
 - The error banner view model is upstream's singleton. Its sheet route is set by whichever
   screen resumed last, so a banner can lag one screen change behind.

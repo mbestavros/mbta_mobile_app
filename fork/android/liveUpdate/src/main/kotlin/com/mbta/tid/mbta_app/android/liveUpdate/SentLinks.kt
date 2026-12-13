@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * opened it. The More page ignores links, so a link can stay pending. The overlay sees upstream's
  * page and decides what to do (see [pendingLinkOutcome]).
  *
- * The pill sends links from inside MainActivity. [LiveTripActivity] sends them from outside, with
- * an intent, before MainActivity resumes. Both go through here, so one check covers both.
+ * The pill and the trip page layer ([LiveTripLayer]) send links from inside MainActivity. Both go
+ * through here, so one check covers both.
  */
 internal object SentLinks {
     private val _pending = MutableStateFlow<LiveUpdateDeepLink.Link?>(null)

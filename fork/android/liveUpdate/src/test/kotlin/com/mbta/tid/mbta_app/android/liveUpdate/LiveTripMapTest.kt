@@ -160,7 +160,8 @@ class LiveTripMapTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("Empty map grid").assertExists()
-        assertEquals(1, config.loads)
+        // MainActivity's ContentView, under the layer, loads the Mapbox token.
+        assertEquals(0, config.loads)
         assertEquals(1, calls.viewportManagers)
         assertEquals(1, calls.alertUpdates)
         assertEquals(listOf<SheetRoutes?>(SheetRoutes.TripDetails(filter)), calls.navEntries)

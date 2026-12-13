@@ -6,13 +6,16 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.mbta.tid.mbta_app.android.MainActivity
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
 
 /**
- * Adds the Live Update overlay to MainActivity without changes to upstream UI code.
+ * Adds the Live Update overlay and the trip page layer ([LiveTripLayer]) to MainActivity without
+ * changes to upstream UI code. The layer covers upstream's UI, and the pill is above both.
  *
  * The overlay is added after MainActivity.onCreate has called setContent. setContent reuses a
  * ComposeView that is already the first child of the content view, so the overlay must not be added
@@ -23,6 +26,7 @@ object LiveUpdateOverlayInstaller : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
         if (activity !is MainActivity) return
+        LiveTripLayer.attach(activity, savedInstanceState)
         activity.window.decorView.post { install(activity) }
     }
 
@@ -35,14 +39,28 @@ object LiveUpdateOverlayInstaller : Application.ActivityLifecycleCallbacks {
             // replace upstream's UI. Go without the pill instead.
             if (content.childCount == 0) return
         }
+        val layerModel = LiveTripLayer.model(activity)
         val overlay =
             ComposeView(activity).apply {
                 tag = overlayTag
                 setViewCompositionStrategy(
                     ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
                 )
-                setContent { MyApplicationTheme { LiveUpdateOverlay() } }
+                setContent {
+                    MyApplicationTheme {
+                        // The open trip page has its own pill.
+                        val layerOpened by layerModel.opened.collectAsState()
+                        if (layerOpened == null) LiveUpdateOverlay()
+                    }
+                }
             }
+        content.addView(
+            LiveTripLayer.view(activity),
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
         content.addView(
             overlay,
             FrameLayout.LayoutParams(

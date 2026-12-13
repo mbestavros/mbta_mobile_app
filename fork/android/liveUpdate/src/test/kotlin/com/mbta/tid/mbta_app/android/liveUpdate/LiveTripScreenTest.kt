@@ -132,7 +132,6 @@ class LiveTripScreenTest {
         val tripFilters = mutableListOf<TripDetailsPageFilter?>()
         val pageFilters = mutableListOf<TripDetailsPageFilter?>()
         val sheetRoutes = mutableListOf<SheetRoutes?>()
-        var attaches = 0
         var backs = 0
         var foregrounds = 0
     }
@@ -170,7 +169,6 @@ class LiveTripScreenTest {
                     tripDetailsVM = tripDetailsVM,
                     tripDetailsPageVM = pageVM,
                     errorBannerViewModel = errorBanner,
-                    socket = MockPhoenixSocket(onAttachCallback = { calls.attaches++ }),
                     allAlerts = null,
                     map = map,
                 )
@@ -205,13 +203,12 @@ class LiveTripScreenTest {
     }
 
     @Test
-    fun `the page opens the socket and shows errors for the trip page`() {
+    fun `the page shows errors for the trip page`() {
         val calls = render()
 
-        assertEquals(1, calls.attaches)
         assertEquals(listOf<SheetRoutes?>(SheetRoutes.TripDetails(filter)), calls.sheetRoutes)
-        // As ContentView: the banner knows a page is in front.
-        assertEquals(1, calls.foregrounds)
+        // MainActivity's ContentView, under the layer, runs the banner's background checks.
+        assertEquals(0, calls.foregrounds)
     }
 
     @Test

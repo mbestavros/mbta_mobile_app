@@ -13,7 +13,6 @@ import com.mapbox.maps.extension.compose.animation.viewport.rememberMapViewportS
 import com.mbta.tid.mbta_app.android.location.LocationDataManager
 import com.mbta.tid.mbta_app.android.location.ViewportProvider
 import com.mbta.tid.mbta_app.android.map.HomeMapView
-import com.mbta.tid.mbta_app.android.map.ManageMapboxConfig
 import com.mbta.tid.mbta_app.android.map.toMapbox
 import com.mbta.tid.mbta_app.map.MapDefaults
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
@@ -88,9 +87,6 @@ internal fun LiveTripMap(
     mapVM: IMapViewModel,
     onOpenStop: (String) -> Unit,
 ) {
-    // MainActivity loads the Mapbox token. This page can open in a new process before it does.
-    ManageMapboxConfig()
-
     val mapViewportState = rememberMapViewportState {
         setCameraOptions {
             center(MapDefaults.center.toMapbox())

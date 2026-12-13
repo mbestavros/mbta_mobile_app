@@ -42,7 +42,8 @@ goes into every variant. An unknown source set name fails the build.
    StateFlows, start up from a `ContentProvider` in the feature manifest, and use window overlays.
    Approved exceptions mark each upstream line with `// fork(<feature>)` and are listed in the
    feature's README. Today there are none. To open a screen upstream has no deep link for, host
-   upstream's composables in a fork activity, as `liveUpdate`'s `LiveTripActivity` does.
+   upstream's composables in a layer over `MainActivity`'s content, as `liveUpdate`'s
+   `LiveTripLayer` does.
 3. If the feature needs build settings, add `feature.gradle`. Register each hook with
    `forkExpect('<feature>: <hook>')` and mark it with `forkDone('<feature>: <hook>')` when it runs.
    The loader fails the build if a hook never ran. See `release/feature.gradle`.
@@ -56,10 +57,11 @@ goes into every variant. An unknown source set name fails the build.
 6. Add the feature to the table above.
 
 ### Hosting upstream screens
-Lessons from `liveUpdate`'s `LiveTripActivity`, which hosts upstream's trip page and map:
+Lessons from `liveUpdate`'s trip page (`LiveTripLayer`), which hosts upstream's trip page and map:
 - Upstream's view models are Koin singletons that upstream's own pages keep reading. A fork screen
   must never call setters on them, or the rider sees the fork's state back on upstream's page.
-  Build private instances in the fork activity's `ViewModelStore` with `viewModel(key = ...)`.
+  Build private instances in a `ViewModelStore` the fork owns, provided through
+  `LocalViewModelStoreOwner`, and clear it when the screen closes.
 - Resolve their dependencies with `currentKoinScope()`, not `getKoin()`. `getKoin()` can return an
   old, stopped Koin (seen in tests).
 - Positional `get()` calls and named qualifiers fail only at runtime, and hand-built test modules
@@ -68,10 +70,12 @@ Lessons from `liveUpdate`'s `LiveTripActivity`, which hosts upstream's trip page
 - The compiler catches a renamed call, not a new effect upstream adds to code the fork copied.
   Fingerprint every copied upstream block in `MirroredUpstreamTest`. When it fails, review the
   fork's copy, then update the fingerprint.
-- A fork activity can start with no `MainActivity`: from a notification, with the app closed.
-  Nothing that `MainActivity.onCreate` and `ContentView` set up has run then (socket error
-  handlers, error banner backgrounding, Sentry, the Mapbox config), and settings may not have
-  loaded. Copy what the screen needs, and put the cold start in the phone checklist.
+- Prefer a layer over `MainActivity` to a fork activity. The trip page was first its own
+  activity, which had to copy what `MainActivity.onCreate` and `ContentView` set up (socket
+  handlers, error banner backgrounding, the Mapbox config) and still missed Sentry on a cold start.
+  Being a second activity also made the notification shade wait out a 1-second timeout when the
+  page was already on top. A layer gets upstream's setup for free. Put the cold start and a
+  rotation in the phone checklist.
 - Upstream's More page ignores deep links. Record every link the fork sends to `MainActivity` in
   `SentLinks`, so a link that stays pending gets the restart fallback.
 - Tests that build upstream's states by hand only check the fork's reading of them. Prefer a
@@ -123,17 +127,17 @@ The fork's `main` is one commit on an upstream release tag (see "Update from ups
 
 ### The fork hosts upstream's trip page
 Upstream has no deep link to a trip page: `t`/`trip` in a link only selects a trip on the RouteStop
-page. So `LiveTripActivity` hosts upstream's `TripDetailsView` and map with private view models
+page. So `LiveTripLayer` hosts upstream's `TripDetailsView` and map with private view models
 (about 750 lines, plus about 900 test lines). See "Hosting upstream screens" above.
 
 What it gets right: when upstream changes something it uses, the fork gets compile errors and test
 failures (`MirroredUpstreamTest`, `LiveTripKoinContractTest`, `UpstreamContract.kt`), never merge
 conflicts. The 2.2.3 port of the trip page was about 15 lines and 3 fingerprint reviews.
 
-What it costs: it runs next to `MainActivity`, not inside it. That means a second Mapbox map in
-memory, Back that doesn't return to the fork page from `MainActivity`, setup copied from
-`MainActivity` and `ContentView` (Sentry, the error banner, socket handlers), and the More-page
-restart fallback (`SentLinks`). New upstream trip features arrive only if they're inside
+What it costs: a second Mapbox map in memory while it's open, Back that doesn't return to the fork
+page from `MainActivity`, and the More-page restart fallback (`SentLinks`). Until 2026-12 it was a
+separate activity that also copied setup from `MainActivity` and `ContentView`; the layer removed
+that copy and three `MirroredUpstreamTest` fingerprints. New upstream trip features arrive only if they're inside
 `TripDetailsView`; page-level ones need copying by hand. Those costs grow with features, not with
 rebases.
 

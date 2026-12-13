@@ -30,16 +30,17 @@ import java.util.concurrent.ConcurrentHashMap
  *   reports a link that is still pending.
  * - The fork's trip page (`LiveTripScreen.kt`) rebuilds upstream's `TripDetailsPage` around
  *   upstream's `TripDetailsView`. It relies on `TripDetailsView` using the view model it is given,
- *   on the app's socket opening only while an activity attaches it (as `ContentView` does), and on
- *   the error banner showing errors only for the sheet route set with `setSheetRoute`.
- *   `LiveTripScreenTest` and `TripDetailsViewContractTest` check the first. The others are not
- *   checked: a page that never loads, or never shows errors, is the sign.
+ *   and on the error banner showing errors only for the sheet route set with `setSheetRoute`.
+ *   `LiveTripScreenTest` and `TripDetailsViewContractTest` check the first. The second is not
+ *   checked: a page that never shows errors is the sign.
+ * - The page is a layer over MainActivity (`LiveTripLayer`). It relies on `ContentView`, under it,
+ *   opening the app's socket, running the error banner's checks and loading the Mapbox token, and
+ *   on `MainActivity` being singleTop and ignoring intents that are not `ACTION_VIEW`.
  * - Its map (`LiveTripMap.kt`) copies upstream's glue between `HomeMapView` and its view models
  *   from `ContentView` and `MapAndSheetPage`, and `HomeMapView` must call `navChanged` after the
  *   viewport is set. `LiveTripMapTest` checks the calls the fork makes and their order.
- * - `LiveTripActivity` and `LiveTripSocketSetup` repeat, for a cold start, what
- *   `MainActivity.onCreate` and `ContentView` set up. `MirroredUpstreamTest` fingerprints every
- *   upstream block the fork copies, and fails when upstream changes one.
+ * - `MirroredUpstreamTest` fingerprints every upstream block the fork copies, and fails when
+ *   upstream changes one.
  * - The page's view models take positional Koin `get()` calls and the `coroutineDispatcherDefault`
  *   and `coroutineDispatcherIO` qualifiers. `LiveTripKoinContractTest` resolves them from
  *   upstream's real modules.

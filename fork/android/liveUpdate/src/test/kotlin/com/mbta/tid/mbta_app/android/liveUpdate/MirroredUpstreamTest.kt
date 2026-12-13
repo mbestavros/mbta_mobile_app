@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A tripwire for upstream code that the fork copies. [LiveTripActivity], [LiveTripScreen],
- * [LiveTripMap] and [LiveTripSocketSetup] repeat what upstream's pages do. The compiler catches a
- * renamed call, but not a new effect upstream adds. This test fingerprints each copied upstream
- * block, and fails when one changes, naming the fork code to review.
+ * A tripwire for upstream code that the fork copies. [LiveTripScreen] and [LiveTripMap] repeat what
+ * upstream's pages do. The compiler catches a renamed call, but not a new effect upstream adds.
+ * This test fingerprints each copied upstream block, and fails when one changes, naming the fork
+ * code to review.
  *
  * After a rebase that changes a block: compare it with the fork's copy, update the copy if needed,
  * then put the new fingerprint from the failure message here.
@@ -28,29 +28,6 @@ class MirroredUpstreamTest {
 
     private val mirrored =
         listOf(
-            Mirrored(
-                "MainActivity.onCreate",
-                "$app/MainActivity.kt",
-                Regex("""override fun onCreate\("""),
-                "LiveTripActivity.onCreate",
-                "6e8799b45d231bab",
-            ),
-            Mirrored(
-                "ContentView socket handlers",
-                "$app/ContentView.kt",
-                Regex(
-                    """LaunchedEffect\(null\) \{\s*val errorKey = ErrorKey\(setOf\(\), "socket"\)""",
-                ),
-                "installSocketHandlers (LiveTripSocketSetup.kt)",
-                "866b3e0f969059cc",
-            ),
-            Mirrored(
-                "ContentView socket attach",
-                "$app/ContentView.kt",
-                Regex("""LifecycleResumeEffect\(null\) \{\s*socket\.attach\(\)"""),
-                "LiveTripScreen's LifecycleResumeEffect(socket)",
-                "39cbcca7765b3b5b",
-            ),
             Mirrored(
                 "ContentView map viewport",
                 "$app/ContentView.kt",

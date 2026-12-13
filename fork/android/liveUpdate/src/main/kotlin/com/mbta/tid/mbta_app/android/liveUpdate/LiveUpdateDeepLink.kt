@@ -14,8 +14,8 @@ import com.mbta.tid.mbta_app.routes.DeepLinkState
  *
  * While the rider waits at the boarding station, it opens upstream's stop details there with the
  * trip selected, through the app's own stop deep link. Once the vehicle leaves the boarding
- * station, the rider is on it, so it opens [LiveTripActivity], the fork's trip page. Upstream has
- * no deep link to its trip page, and the fork does not edit upstream to add one.
+ * station, the rider is on it, so it opens [LiveTripLayer], the fork's trip page over MainActivity.
+ * Upstream has no deep link to its trip page, and the fork does not edit upstream to add one.
  *
  * The trip page targets the destination station if there is one, else the boarding stop. Back from
  * it opens stop details at the boarding station, with the plain stop link. A terminal destination
@@ -121,7 +121,7 @@ object LiveUpdateDeepLink {
 
         data class TripPage(val request: LiveUpdateRequest, val vehicleId: String?) : Target {
             override fun intent(context: Context): Intent =
-                LiveTripActivity.intent(context, request, vehicleId)
+                LiveTripLayer.intent(context, request, vehicleId)
         }
     }
 }

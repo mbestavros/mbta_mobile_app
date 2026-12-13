@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import com.mbta.tid.mbta_app.android.MainActivity
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,34 +40,33 @@ class LiveUpdateDeepLinkIntentTest {
 
         val intent = LiveUpdateDeepLink.Target.TripPage(request, "v1").intent(context)
 
+        // The layer is in MainActivity. Upstream ignores the action (it isn't ACTION_VIEW).
         assertEquals(context.packageName, intent.component?.packageName)
-        assertEquals(LiveTripActivity::class.java.name, intent.component?.className)
-        assertEquals(LiveTripActivity.Opened(request, "v1"), LiveTripActivity.read(intent))
+        assertEquals(MainActivity::class.java.name, intent.component?.className)
+        assertEquals(LiveTripLayer.ACTION_OPEN, intent.action)
+        assertEquals(LiveTripLayer.Opened(request, "v1"), LiveTripLayer.read(intent))
         assertEquals(
-            LiveTripActivity.Opened(request, null),
-            LiveTripActivity.read(
-                LiveUpdateDeepLink.Target.TripPage(request, null).intent(context),
-            ),
+            LiveTripLayer.Opened(request, null),
+            LiveTripLayer.read(LiveUpdateDeepLink.Target.TripPage(request, null).intent(context)),
         )
-        assertNull(LiveTripActivity.read(Intent(context, LiveTripActivity::class.java)))
     }
 
     @Test
-    fun `the trip page is reordered to the front, not reused as singleTop`() {
+    fun `the trip page goes to the running MainActivity, the task's singleTop root`() {
         val context = RuntimeEnvironment.getApplication()
 
-        // Reusing a singleTop trip page at the top of a background task drops the open
-        // animation, and the notification shade then waits 1 s to close. See LiveTripActivity.
+        // A singleTop activity that is the task's root is brought to the front with its task, with
+        // the open animation. (A reused singleTop activity that is not the root loses it, and the
+        // notification shade then waits 1 s to close.)
         val flags = LiveUpdateDeepLink.Target.TripPage(f.request, "v1").intent(context).flags
 
         assertTrue(flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
-        assertTrue(flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT != 0)
-        assertEquals(0, flags and Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        assertTrue(flags and Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)
         val info =
             context.packageManager.getActivityInfo(
-                ComponentName(context, LiveTripActivity::class.java),
+                ComponentName(context, MainActivity::class.java),
                 0,
             )
-        assertEquals(ActivityInfo.LAUNCH_MULTIPLE, info.launchMode)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
     }
 }

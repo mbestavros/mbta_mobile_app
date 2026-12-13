@@ -205,9 +205,9 @@ fun LiveUpdateOverlay(
 }
 
 /**
- * The pill on [LiveTripActivity]'s trip page. The page shows the tracked trip, so the pill opens
- * the destination sheet, as on upstream's trip page of the tracked trip. It goes away if tracking
- * stops or moves to another trip.
+ * The pill on the trip page layer ([LiveTripLayer]). The page shows the tracked trip, so the pill
+ * opens the destination sheet, as on upstream's trip page of the tracked trip. It goes away if
+ * tracking stops or moves to another trip.
  */
 @Composable
 internal fun LiveTripPill(
@@ -252,7 +252,8 @@ private fun TrackedDestinationSheet(
 }
 
 /**
- * Opens the tracked trip (see [LiveUpdateDeepLink]). Aboard, that is [LiveTripActivity].
+ * Opens the tracked trip (see [LiveUpdateDeepLink]). Aboard, that is the trip page layer
+ * ([LiveTripLayer]).
  *
  * Before boarding, it is stop details, opened with the stop deep link. The map and sheet page
  * handles the link and clears it on its next frame. [CheckSentLinks] checks that it did.
@@ -263,7 +264,7 @@ private fun returnToTrip(activity: MainActivity, session: LiveUpdateSession) {
     val vehicleId = LiveUpdateDeepLink.vehicleId(session.request, session.snapshot)
     val opened = LiveUpdateDeepLink.target(session.request, phase, vehicleId, global)
     if (opened is LiveUpdateDeepLink.Target.TripPage) {
-        activity.startActivity(opened.intent(activity))
+        LiveTripLayer.model(activity).open(LiveTripLayer.Opened(opened.request, opened.vehicleId))
         return
     }
     val link = LiveUpdateDeepLink.boardingLink(session.request, global)

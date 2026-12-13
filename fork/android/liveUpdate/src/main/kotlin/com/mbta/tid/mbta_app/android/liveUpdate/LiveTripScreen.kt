@@ -49,7 +49,6 @@ import com.mbta.tid.mbta_app.android.state.subscribeToAlerts
 import com.mbta.tid.mbta_app.android.tripDetails.TripDetailsPageHeader
 import com.mbta.tid.mbta_app.android.tripDetails.TripDetailsView
 import com.mbta.tid.mbta_app.android.util.IsLoadingSheetContents
-import com.mbta.tid.mbta_app.android.util.ManageErrorBannerBackgrounding
 import com.mbta.tid.mbta_app.android.util.SettingsCache
 import com.mbta.tid.mbta_app.android.util.TripRouteAccents
 import com.mbta.tid.mbta_app.android.util.fromHex
@@ -60,10 +59,7 @@ import com.mbta.tid.mbta_app.model.ObjectCollectionBuilder
 import com.mbta.tid.mbta_app.model.Route
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.response.AlertsStreamDataResponse
-import com.mbta.tid.mbta_app.network.PhoenixSocket
 import com.mbta.tid.mbta_app.repositories.ErrorKey
-import com.mbta.tid.mbta_app.repositories.IDebugRepository
-import com.mbta.tid.mbta_app.repositories.IErrorBannerStateRepository
 import com.mbta.tid.mbta_app.repositories.IGlobalRepository
 import com.mbta.tid.mbta_app.repositories.Settings
 import com.mbta.tid.mbta_app.routes.SheetRoutes
@@ -81,8 +77,8 @@ import org.koin.core.qualifier.named
 import org.koin.core.scope.Scope
 
 /**
- * The trip page of [LiveTripActivity] for the trip it was opened for. While that trip is tracked,
- * the page follows the session: a new destination retargets it, and a new vehicle on the trip is
+ * The trip page of [LiveTripLayer] for the trip it was opened for. While that trip is tracked, the
+ * page follows the session: a new destination retargets it, and a new vehicle on the trip is
  * followed.
  */
 @Composable
@@ -93,15 +89,9 @@ internal fun LiveTripRoute(
     onOpenStop: (String) -> Unit,
     controller: LiveUpdateController = koinInject(),
     globalRepository: IGlobalRepository = koinInject(),
-    socket: PhoenixSocket = koinInject(),
-    errorBannerRepository: IErrorBannerStateRepository = koinInject(),
-    debugRepository: IDebugRepository = koinInject(),
     viewModels: Pair<ITripDetailsViewModel, ITripDetailsPageViewModel> =
         rememberLiveTripViewModels(),
 ) {
-    LaunchedEffect(Unit) {
-        LiveTripSocketSetup.ensure(socket, errorBannerRepository, debugRepository)
-    }
     // The service publishes a session on every prediction. Read only what the page uses, so the
     // page recomposes when the trip's request or vehicle changes, not on every prediction.
     val session = controller.session.collectAsState()
@@ -158,8 +148,8 @@ internal fun LiveTripRoute(
 /**
  * This page's own trip view models. Upstream's are Koin singletons, which MainActivity's trip page
  * and stop details also use. If this page set their filter, upstream's trip page would show this
- * trip when the rider goes back to it. These live in this activity's ViewModelStore, so they stop
- * when it finishes.
+ * trip when the rider goes back to it. These live in the layer's ViewModelStore, so they stop when
+ * the layer closes.
  */
 @Composable
 internal fun rememberLiveTripViewModels(): Pair<ITripDetailsViewModel, ITripDetailsPageViewModel> {
@@ -198,7 +188,6 @@ internal fun LiveTripScreen(
     tripDetailsVM: ITripDetailsViewModel,
     tripDetailsPageVM: ITripDetailsPageViewModel,
     errorBannerViewModel: IErrorBannerViewModel = koinInject(),
-    socket: PhoenixSocket = koinInject(),
     allAlerts: AlertsStreamDataResponse? = subscribeToAlerts(),
     map: (@Composable (sheetPadding: PaddingValues, AlertsStreamDataResponse?) -> Unit)? = null,
     pill: @Composable () -> Unit = {},
@@ -210,17 +199,8 @@ internal fun LiveTripScreen(
     val pageState by tripDetailsPageVM.models.collectAsState()
     val tripState by tripDetailsVM.models.collectAsState()
 
-    // As ContentView: the banner stops its checks while no page is in front.
-    ManageErrorBannerBackgrounding(errorBannerViewModel)
-
-    // MainActivity's ContentView opens the app's socket only while MainActivity is resumed. Open it
-    // while this page is resumed in the same way. MainActivity pauses before this page resumes,
-    // and the other way around, so the two never fight over it.
-    LifecycleResumeEffect(socket) {
-        socket.attach()
-        onPauseOrDispose { socket.detach() }
-    }
-    // The error banner shows only errors for the current page.
+    // MainActivity's ContentView, under this layer, opens the app's socket and runs the error
+    // banner's checks. The error banner shows only errors for the current page.
     LifecycleResumeEffect(filter) {
         errorBannerViewModel.setSheetRoute(filter?.let { SheetRoutes.TripDetails(it) })
         onPauseOrDispose {}
