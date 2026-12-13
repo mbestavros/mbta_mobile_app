@@ -235,6 +235,14 @@ Test on a phone:
   Closing the page gave it all back: after 5 open/close cycles the process settled at 745 MB, so
   nothing leaked. The Live Update's foreground service keeps the process from being killed early, so
   this matters most on phones with little RAM.
+
+  Since the page became a layer, two things cut this cost (not yet measured again): while the page
+  fully covers it, upstream's `MapView` is hidden so it stops drawing, and 30 s after the app goes
+  to the background with the page open, the layer disposes its composition, freeing its map. It
+  rebuilds on return, and the trip shows at once while the map reloads.
+  After a swipe-away, the destroyed `MainActivity`'s Mapbox memory stays until the next GC, so
+  `dumpsys meminfo` can read about 600 MB high just after it. Force a GC (`am dumpheap`) before
+  measuring.
 - The error banner view model is upstream's singleton. Its sheet route is set by whichever
   screen resumed last, so a banner can lag one screen change behind.
 - A tapped stop on the fork's trip page, opened from the More page, restarts `MainActivity`'s

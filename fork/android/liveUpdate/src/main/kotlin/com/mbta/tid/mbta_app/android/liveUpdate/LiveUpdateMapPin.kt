@@ -134,7 +134,8 @@ internal object LiveUpdateMapPin {
     /** Compose's MapboxMap hosts a MapView through AndroidView, so it is in the view tree. */
     private fun findMap(activity: Activity) = findMapView(activity.window.decorView)?.mapboxMap
 
-    private fun findMapView(view: View): MapView? {
+    /** The first Mapbox map in [view]'s tree. Also used by [LiveTripLayer] for upstream's map. */
+    internal fun findMapView(view: View): MapView? {
         if (view is MapView) return view
         if (view !is ViewGroup) return null
         for (i in 0 until view.childCount) {

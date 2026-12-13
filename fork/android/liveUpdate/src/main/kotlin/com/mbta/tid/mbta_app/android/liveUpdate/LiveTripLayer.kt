@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
@@ -26,19 +27,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.mbta.tid.mbta_app.android.MainActivity
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
 import com.mbta.tid.mbta_app.model.response.GlobalResponse
 import com.mbta.tid.mbta_app.repositories.IGlobalRepository
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 /**
@@ -110,7 +118,17 @@ internal object LiveTripLayer {
         activity.addOnNewIntentListener { intent -> read(intent)?.let(model::open) }
     }
 
-    /** The layer's view. It is gone while no trip is open, so touches reach upstream's UI. */
+    /** How long the app is in the background before the open layer gives back its memory. */
+    internal val RELEASE_AFTER = 30.seconds
+
+    /**
+     * The layer's view. It is gone while no trip is open, so touches reach upstream's UI.
+     *
+     * After [RELEASE_AFTER] in the background, the open layer disposes its composition, which
+     * destroys its Mapbox map (about 120 MB). Its view models stay, so on return the page shows its
+     * trip at once, and the map loads again. Compose pauses recomposition while the activity is
+     * stopped, so removing the map through state would wait for the return; disposing doesn't.
+     */
     fun view(activity: MainActivity): ComposeView {
         val model = model(activity)
         val view =
@@ -125,8 +143,44 @@ internal object LiveTripLayer {
                 }
             }
         view.isVisible = model.opened.value != null
+        var release: Job? = null
+        var released = false
+        activity.lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_STOP ->
+                        release =
+                            activity.lifecycleScope.launch {
+                                delay(RELEASE_AFTER)
+                                if (model.opened.value != null) {
+                                    view.disposeComposition()
+                                    released = true
+                                }
+                            }
+                    Lifecycle.Event.ON_START -> {
+                        release?.cancel()
+                        if (released && view.isAttachedToWindow) {
+                            released = false
+                            view.createComposition()
+                        }
+                    }
+                    else -> {}
+                }
+            },
+        )
         return view
     }
+
+    /**
+     * Upstream's map, under the layer. The layer covers it, so it hides it while fully shown: an
+     * invisible MapView releases its surface and stops drawing. It searches only upstream's
+     * ComposeView, the content view's first child, not the layer's own map.
+     */
+    internal fun upstreamMapView(activity: MainActivity): View? =
+        activity
+            .findViewById<ViewGroup>(android.R.id.content)
+            ?.getChildAt(0)
+            ?.let(LiveUpdateMapPin::findMapView)
 
     /**
      * Where Back goes: null to show MainActivity as the rider left it. After a cold start there was
@@ -241,6 +295,17 @@ private fun LiveTripLayerContent(
                     activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
                 }
             }
+        }
+    }
+
+    // Fully shown, the layer covers upstream's map: stop it drawing. It shows again as soon as the
+    // layer starts to fade out.
+    if (visibility.isIdle && visibility.currentState) {
+        DisposableEffect(activity) {
+            val map = LiveTripLayer.upstreamMapView(activity)
+            val before = map?.visibility
+            map?.visibility = View.INVISIBLE
+            onDispose { if (map != null && before != null) map.visibility = before }
         }
     }
 
