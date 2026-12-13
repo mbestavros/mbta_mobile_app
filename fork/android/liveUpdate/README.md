@@ -154,9 +154,10 @@ Run the feature tests (the loader must be active, see [fork/README.md](../../REA
 ./gradlew -I fork/android/fork.init.gradle :androidApp:testStagingDebugUnitTest --tests '*liveUpdate*'
 ```
 The Compose UI tests (`LiveUpdateOverlayAccessibilityTest`) run on Robolectric. The first run
-downloads Robolectric's Android runtime jar. The Robolectric tests pin `sdk = [35]`. The pin dates
-from when CI used Java 17 (Robolectric's SDK 36 runtime needs Java 21). Since upstream 2.2.3,
-`.tool-versions` has Java 25, so the pin can be lifted.
+downloads Robolectric's Android runtime jar. The Robolectric tests run at the app's `targetSdk`
+(no `sdk` in `@Config`). Robolectric's SDK 36 runtime needs Java 21 or later; `.tool-versions` has
+Java 25 since upstream 2.2.3. If upstream raises `targetSdk` past what Robolectric supports, pin
+`sdk` in `@Config` until Robolectric catches up.
 
 `UpstreamContractTest`, `TripDetailsViewContractTest` and `LiveTripKoinContractTest` run real
 upstream code (see "Upstream contracts"). If one fails after a rebase, upstream changed a behavior
