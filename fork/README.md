@@ -141,7 +141,32 @@ rebases.
 | Option | Upstream edits | Status |
 |---|---|---|
 | Upstream PR adding a trip deep link (`SheetRoutes.TripDetails` from a URL) | None in the fork; the PR needs iOS too | Not started. MBTA's call. |
-| Link to upstream's RouteStop page with the trip selected (`/s/<stop>/r/<route>/d/<dir>/t/<trip>`) | None | Testing on a phone |
-| Host upstream's whole `TripDetailsPage` instead of rebuilding it around `TripDetailsView` | None if Koin scoping works | Investigating |
+| Link to upstream's RouteStop page with the trip selected (`/s/<stop>/r/<route>/d/<dir>/t/<trip>`) | None | Rejected for riders on board (2026-12-13), see below |
+| Host upstream's whole `TripDetailsPage` instead of rebuilding it around `TripDetailsView` | None | Works, not adopted (2026-12-13), see below |
 
-Results are recorded here when known.
+**RouteStop link (tested on a phone, 2026-12-13, Red Line, upstream 2.2.3).** The page is anchored
+on a stop, not on the trip, so it can't follow a rider:
+- Before the train reaches the linked stop, it works: the trip is selected, with Follow and "Track
+  this trip". The fork already uses this link while the rider waits (`LiveUpdateDeepLink.boardingLink`).
+- Once the train has left the linked stop, the page silently selects the *next* departure, a
+  different train, and still offers Follow and "Track this trip" for it. Wrong, not just empty.
+- A terminal destination never finishes loading (the arriving direction has no departures there).
+- Linking to the train's next stop instead would need a new link at every stop. Untested: that
+  night, upstream showed "Predictions unavailable" at every stop south of a service change.
+
+**Hosting the whole `TripDetailsPage` (spike, local branch `mb-spike-trip-page`).** `TripDetailsPage`
+takes the trip view model but doesn't pass it to `TripDetailsView`, which then injects the Koin
+singleton. A child Koin scope that declares the fork's own `ITripDetailsViewModel` fixes that with
+no upstream edit: `koin.createScope(...)` on the Koin of `currentKoinScope()` (not Koin's
+`KoinScope { }`, which uses `getKoin()` and can see a stopped Koin in tests), then
+`UnboundKoinScope`, closed in a `DisposableEffect`. All `liveUpdate` tests and lint pass.
+Not adopted yet, because:
+- The saving is small: about 45 lines of rebuilt page out, about 25 lines of scope plumbing in, plus
+  one `MirroredUpstreamTest` block removed.
+- It relies on Koin APIs marked experimental and delicate.
+- Upstream's page has no bottom padding, so the track pill would cover the last stop.
+
+What it would buy: page-level upstream changes (header, banners, effects) arrive without copying.
+The cleaner path is a one-line upstream fix, passing `tripDetailsVM = tripDetailsVM` from
+`TripDetailsPage` to `TripDetailsView` (Android only). With that, the fork can call
+`TripDetailsPage` directly with no scope. Revisit if upstream merges it or adds a padding parameter.
