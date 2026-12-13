@@ -77,10 +77,24 @@ Lessons from `liveUpdate`'s `LiveTripActivity`, which hosts upstream's trip page
 - Tests that build upstream's states by hand only check the fork's reading of them. Prefer a
   contract test that runs real upstream code.
 
+## CI
+All three fork workflows run the same code check, `fork/android/ci/check.sh`: the fork format check,
+the `liveUpdate` tests and `lintProdDebug`. Run it locally the same way. Fork sources are in the
+`main` source set, so one lint variant covers them.
+
+| Workflow | When | What |
+|---|---|---|
+| `fork-android-check.yaml` | Push to `main`, pull requests | The code check |
+| `fork-android-release.yaml` | A `fork-android-v*` tag, or by hand | The code check, the prod release build, the APK check, then signing and a GitHub Release (tags only) |
+| `fork-upstream-canary.yaml` | Mondays and Thursdays, or by hand | Rebases onto upstream main, then the code check and the release build |
+
+CI does not run upstream's own tests. Run `androidApp:check` locally before a release (see
+[release/README.md](android/release/README.md), "Update from upstream").
+
 ## Upstream canary
 `.github/workflows/fork-upstream-canary.yaml` runs on Mondays and Thursdays, and by hand from the
 Actions tab. In a scratch checkout, it rebases the fork onto `mbta/mobile_app` main, then runs the
-fork format check, the fork tests and the prod release build with the APK check. It pushes
+fork code check (format, tests and lint) and the prod release build with the APK check. It pushes
 nothing. On a failure it opens an issue labelled `upstream-canary`, or comments on the open one,
 unless the latest note already reports the same stage on the same upstream commit. The next run
 that passes closes it. The issue says which stage failed: the rebase, the fork
@@ -90,3 +104,44 @@ not at the next rebase.
 GitHub runs scheduled workflows on a fork only once Actions is enabled for it, and turns them off
 after 60 days without activity in the repository. The fork also needs issues turned on. Re-enable
 the workflow in the Actions tab if it stops.
+
+## Layering decisions
+Why the fork is layered the way it is. Read this before you change how a feature reaches upstream
+screens.
+
+### No upstream edits, even small ones
+The `liveUpdate` feature first opened its trip page through about 30 upstream lines: extra
+fields in `shared/.../routes/DeepLinkState.kt` and one `navigate` call in `MapAndSheetPage.kt`.
+They were later removed, but the commits that added and reverted them still conflicted in the
+2.2.3 rebase, because upstream rewrote the same block (#2234, #2239). Upstream edits cost the most
+where upstream changes most, and stop and trip navigation is where MBTA is refactoring.
+`DeepLinkState` is also in `shared/` and is read by iOS (`ContentView.swift`, `IOSApp.swift`), so
+an edit there changes the iOS app, which the fork doesn't build or test.
+
+The fork's `main` is one commit on an upstream release tag (see "Update from upstream" in
+[release/README.md](android/release/README.md)), so a past mistake doesn't come back in later rebases.
+
+### The fork hosts upstream's trip page
+Upstream has no deep link to a trip page: `t`/`trip` in a link only selects a trip on the RouteStop
+page. So `LiveTripActivity` hosts upstream's `TripDetailsView` and map with private view models
+(about 750 lines, plus about 900 test lines). See "Hosting upstream screens" above.
+
+What it gets right: when upstream changes something it uses, the fork gets compile errors and test
+failures (`MirroredUpstreamTest`, `LiveTripKoinContractTest`, `UpstreamContract.kt`), never merge
+conflicts. The 2.2.3 port of the trip page was about 15 lines and 3 fingerprint reviews.
+
+What it costs: it runs next to `MainActivity`, not inside it. That means a second Mapbox map in
+memory, Back that doesn't return to the fork page from `MainActivity`, setup copied from
+`MainActivity` and `ContentView` (Sentry, the error banner, socket handlers), and the More-page
+restart fallback (`SentLinks`). New upstream trip features arrive only if they're inside
+`TripDetailsView`; page-level ones need copying by hand. Those costs grow with features, not with
+rebases.
+
+### Ways to shrink it
+| Option | Upstream edits | Status |
+|---|---|---|
+| Upstream PR adding a trip deep link (`SheetRoutes.TripDetails` from a URL) | None in the fork; the PR needs iOS too | Not started. MBTA's call. |
+| Link to upstream's RouteStop page with the trip selected (`/s/<stop>/r/<route>/d/<dir>/t/<trip>`) | None | Testing on a phone |
+| Host upstream's whole `TripDetailsPage` instead of rebuilding it around `TripDetailsView` | None if Koin scoping works | Investigating |
+
+Results are recorded here when known.

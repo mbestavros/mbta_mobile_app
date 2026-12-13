@@ -88,6 +88,9 @@ The feature uses these upstream APIs. If upstream changes one, the fork does not
   `RouteStopPageFilters.tripFilter` for a trip selected on the route stop page).
 - `SheetRoutes.StopOverview` and `SheetRoutes.RouteStop`, upstream's two stop pages since 2.2.3.
   The feature treats both as "stop details". A stop tapped on the trip page opens `StopOverview`.
+  Only `RouteStop` can select a trip, so only it offers tracking (`StationPage.trackableFilter`
+  requires `TripDetailsViewModel.Context.RouteStop`). If upstream changes which page selects a
+  trip, start the port in `TripPage.kt`.
 - `makeNativeModule`, `ErrorBannerStateRepository`, `DebugRepository`, and the repository
   interfaces for trips, trip predictions, vehicles and global data.
 - `TripDetailsStopList.fromPieces`, `TripDetailsStopList.splitForTarget` and `Stop.resolveParent`.

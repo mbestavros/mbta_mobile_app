@@ -242,6 +242,11 @@ If a release fails, make a new tag with a higher build number. Do not run the ol
 A tag uses the workflow file from its own commit. An immutable release cannot be replaced.
 
 ## Update from upstream
+Rebase only onto upstream **release tags** (`2.2.3`, not `upstream/main`), so each fork release
+matches code MBTA shipped. `main` holds one fork commit on top of the upstream tag, so a rebase
+replays one commit. Between rebases, work on `main` with normal small commits. Step 3 squashes
+them again.
+
 Do these steps in order. Each step has a check. Stop if a check fails.
 
 ### 1. Prepare
@@ -249,97 +254,133 @@ Do these steps in order. Each step has a check. Stop if a check fails.
    ```
    git remote add upstream https://github.com/mbta/mobile_app.git
    ```
-2. Go to `main` and make sure the working tree is clean:
+2. Go to `main` and make sure the working tree is clean and matches GitHub:
    ```
    git switch main
-   git status
-   ```
-   Check: `git status` shows "nothing to commit". If not, commit or stash your changes first.
-3. Make sure local `main` is the same as GitHub:
-   ```
    git fetch origin
    git status
    ```
-   Check: `git status` shows "Your branch is up to date with 'origin/main'".
+   Check: "nothing to commit" and "Your branch is up to date with 'origin/main'".
+3. Get the upstream tags and name the old and new base:
+   ```
+   git fetch upstream --tags
+   git tag --list '[0-9]*' --sort=-v:refname | head -5
+   OLD=$(git describe --tags --abbrev=0 --match '[0-9]*' main)
+   NEW=<the newest tag, for example 2.2.4>
+   ```
+   Check: `$OLD` is the tag named in the fork commit's subject
+   (`feat(fork): MBTA Go fork on upstream <OLD>`).
 
 ### 2. Look at upstream changes before you rebase
-1. Get the upstream changes:
+1. Workflow changes:
    ```
-   git fetch upstream
+   git diff --name-status $OLD $NEW -- .github/workflows/
    ```
-2. Look for workflow changes:
+   Check: write down each line that starts with `A` (added). You must disable new workflows in step 6.
+2. Files the fork build depends on:
    ```
-   git diff --name-status HEAD...upstream/main -- .github/workflows/
-   ```
-   Check: write down each line that starts with `A` (added). You must disable new workflows in step 5.
-3. Look for changes to files that the fork depends on:
-   ```
-   git diff --stat HEAD...upstream/main -- androidApp/build.gradle.kts \
+   git diff --stat $OLD $NEW -- .tool-versions androidApp/build.gradle.kts \
      shared/src/commonMain/kotlin/com/mbta/tid/mbta_app/model/AppVersion.kt \
      androidApp/src/main/AndroidManifest.xml androidApp/src/main/res/values/google-services.xml
    ```
-   Check: if a file is listed, read its diff. Look for changes to the release build type,
-   source sets, the Sentry plugin, Firebase setup, or the version format.
+   Check: if a file is listed, read its diff. Look for a new Java version in `.tool-versions`
+   (install it with asdf), and changes to the release build type, source sets, lint settings,
+   the Sentry plugin, Firebase setup or the version format.
+3. Optional: list the upstream changes riders get, for the release notes:
+   ```
+   git log --oneline --no-merges $OLD..$NEW
+   ```
+   The canary issue (see [fork/README.md](../../README.md)) usually already shows what breaks.
 
-### 3. Rebase
-1. Rebase the fork commits on upstream:
+### 3. Squash and rebase
+1. Keep the detailed history of this cycle, then squash it into one commit:
    ```
-   git rebase upstream/main
+   git branch archive/fork-history-$OLD main
+   git reset --soft $OLD
+   git commit -m "feat(fork): MBTA Go fork on upstream $NEW" \
+     -m "Fork features: signed release build (fork/android/release), Live Update and the fork trip page (fork/android/liveUpdate), fork CI (.github/workflows/fork-*)."
    ```
-2. If the rebase stops with a conflict, cancel it:
+   Check: `git diff archive/fork-history-$OLD HEAD` prints nothing.
+2. Move the commit onto the new tag:
    ```
-   git rebase --abort
+   git rebase --onto $NEW $OLD
    ```
-   Then fix the fork files on a branch. Fork files are new paths, so a conflict means upstream
-   added a file at one of those paths.
-3. Check that only fork files differ from upstream:
+   If it stops with a conflict, a fork commit edited an upstream file, or upstream added a file at
+   a fork path. Cancel with `git rebase --abort`, and remove the upstream edit from the fork
+   instead of resolving it.
+3. Check that only fork files differ from upstream, and that there is one commit:
    ```
-   git diff --stat upstream/main
+   git diff --stat $NEW -- . ':!fork' ':!.github/workflows/fork-*'
+   git rev-list --count $NEW..HEAD
    ```
-   Check: the list contains only `.github/workflows/fork-*.yaml` and files in `fork/`.
-   Your own feature commits are also listed if they are on `main`.
+   Check: the diff prints nothing, and the count is `1`.
 
-### 4. Test locally
+### 4. Port the fork
+The rebase itself does not compile anything. Upstream API changes show up now, in `fork/`.
+1. Compile the fork code, then its tests:
+   ```
+   ./gradlew -I fork/android/fork.init.gradle --quiet --console=plain :androidApp:compileStagingDebugKotlin
+   ./gradlew -I fork/android/fork.init.gradle --quiet --console=plain :androidApp:compileStagingDebugUnitTestKotlin
+   ```
+   Each error in `fork/` is an upstream API change. Follow the upstream commit that made it
+   (`git log $OLD..$NEW -S<symbol>`), and update the upstream API list in the feature's README,
+   such as [liveUpdate/README.md](../liveUpdate/README.md). A message that starts with `fork:` means
+   upstream changed something the fork Gradle scripts use.
+2. Run the fork check:
+   ```
+   fork/android/ci/check.sh --quiet --console=plain
+   ```
+   - `MirroredUpstreamTest` fails when upstream changed code the fork copied. Diff upstream's
+     block (`git diff $OLD $NEW -- <file>`), port any behavior change to the fork's copy, and only
+     then update the fingerprint. A rename needs only the fingerprint.
+   - `LiveTripKoinContractTest`, `UpstreamContractTest` or `TripDetailsViewContractTest` fail when
+     upstream changed a behavior the feature relies on. Fix the feature, not the test.
+   - Lint errors in `fork/` are fork bugs. Lint errors in upstream code are upstream's; the canary
+     shows them too.
+3. Commit the port with normal commits (`fix(fork): ...`). Step 5 squashes them.
+
+### 5. Test locally
 1. Check formatting. Delete the generated dependency file first, because it fails the format check.
    Git ignores this file and the build makes it again:
    ```
    rm -f shared/src/androidMain/kotlin/com/mbta/tid/mbta_app/model/Dependency.android.kt
-   ./gradlew spotlessCheck
+   ./gradlew -I fork/android/fork.init.gradle spotlessCheck
    ```
-   Check: `BUILD SUCCESSFUL`. When the fork script applies, `spotlessCheck` also checks the Kotlin
-   files in `fork/` (task `spotlessForkKotlinCheck`). To fix the format, run
-   `./gradlew spotlessForkKotlinApply`.
-2. Run the unit tests and lint. These flags skip the iOS tests and the format check that you did in step 1:
+   Check: `BUILD SUCCESSFUL`. To fix fork formatting, run `./gradlew -I fork/android/fork.init.gradle spotlessForkKotlinApply`.
+2. Run the Android unit tests and lint on every variant:
    ```
-   ./gradlew shared:check androidApp:check -x shared:jvmTest -x shared:spotlessKotlinCheck \
-     -x shared:iosSimulatorArm64Test -x shared:iosX64Test
+   ./gradlew -I fork/android/fork.init.gradle --quiet --console=plain androidApp:check
    ```
-   Check: `BUILD SUCCESSFUL`. If Gradle reports that an iOS task does not exist, remove that flag.
-   With the loader installed, this also compiles and tests the fork features. Without the loader,
-   add `--init-script fork/android/fork.init.gradle`.
-   If the compiler reports errors in `fork/`, upstream changed an API that a fork feature uses.
-   See the upstream API lists in each feature's README, such as
-   [liveUpdate/README.md](../liveUpdate/README.md).
-3. Build the fork release:
+   Check: `BUILD SUCCESSFUL`.
+3. Build the fork release and check the APK:
    ```
-   ./gradlew --init-script fork/android/fork.init.gradle :androidApp:assembleProdRelease
-   ```
-   Check: `BUILD SUCCESSFUL`. A message that starts with `fork:` means upstream changed something
-   the fork scripts use.
-4. Check the APK:
-   ```
+   ./gradlew -I fork/android/fork.init.gradle --quiet --console=plain :androidApp:assembleProdRelease
    fork/android/release/check-apk.sh androidApp/build/outputs/apk/prod/release/androidApp-prod-release-unsigned.apk
    ```
-   Check: the last line starts with `check-apk: OK`.
-5. Optional: test the APK on a phone. See "Test on a phone".
-
-### 5. Push
-1. Push the rebased `main`. The rebase changed the fork commits, so a force push is necessary:
+   Check: the last line starts with `check-apk: OK` and shows the new version. Prod release lint
+   treats `MissingTranslation` as fatal (since 2.2.3). Fork string files are English only, so
+   each needs `tools:ignore="MissingTranslation"` on `<resources>`, as
+   `liveUpdate/src/main/res/values/live_update_strings.xml` has.
+4. Test on a phone. See "Test on a phone" and the Live Update phone checklist in
+   [liveUpdate/README.md](../liveUpdate/README.md).
+5. Squash the port commits into the fork commit:
    ```
+   git reset --soft $NEW
+   git commit -m "feat(fork): MBTA Go fork on upstream $NEW" \
+     -m "Fork features: signed release build (fork/android/release), Live Update and the fork trip page (fork/android/liveUpdate), fork CI (.github/workflows/fork-*)."
+   ```
+   Check: `git rev-list --count $NEW..HEAD` is `1`.
+
+### 6. Push
+1. Push the archive branch, then the rebased `main`. The rebase changed the fork commit, so a
+   force push is necessary:
+   ```
+   git push origin archive/fork-history-$OLD
    git push --force-with-lease origin main
    ```
-   `--force-with-lease` stops the push if GitHub has commits that you did not fetch.
-2. Disable each new workflow from step 2.2 immediately. A workflow file must be on GitHub before
+   `--force-with-lease` stops the push if GitHub has commits that you did not fetch. Old release
+   tags keep pointing at their old commits, so their releases and APKs stay.
+2. Disable each new workflow from step 2.1 immediately. A workflow file must be on GitHub before
    you can disable it. If the push started the workflow, cancel the run:
    ```
    REPO=<owner>/<repo>
@@ -347,14 +388,24 @@ Do these steps in order. Each step has a check. Stop if a check fails.
    gh run list --repo "$REPO"
    gh run cancel <run id> --repo "$REPO"
    ```
-3. Rebase your feature branches on the new `main`:
+3. Check that the `Fork Android Check` run on `main` passes. Run the canary by hand from the
+   Actions tab; it should pass and close any open `upstream-canary` issue.
+4. Rebase your feature branches on the new `main`:
    ```
    git switch <branch>
-   git rebase main
+   git rebase --onto main archive/fork-history-$OLD
    ```
 
-### 6. Release
-Make a new release. See "Release".
+### 7. Release
+Make a new release. See "Release". The build number restarts at 1 for each upstream version:
+`fork-android-v<NEW>-1`.
+
+### Rebase log
+Add a line for each rebase, with what broke, so the next one knows what to expect.
+
+| Date | From → to | What broke |
+|---|---|---|
+| 2026-12-12 | 2.2.1+ (`0e6bb5a3`) → 2.2.3 | Conflicts only from old fork commits that had edited and reverted upstream `DeepLinkState.kt` and `MapAndSheetPage.kt` (fixed for good by squashing). Upstream split stop details into StopOverview and RouteStop (`StopDetailsViewModel` → `StopCentricViewModel`, new `SheetRoutes`), moved `TripDetailsView` and `TripData`, and made the map defaults private (`MapDefaults`). 3 `MirroredUpstreamTest` fingerprints, all renames. Java 17 → 25. Lint found a fork `remember` bug that CI had missed, so CI now runs lint. |
 
 ## Test on a phone
 1. Make a test keystore outside the repo:
