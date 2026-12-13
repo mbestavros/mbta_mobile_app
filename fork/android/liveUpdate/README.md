@@ -219,6 +219,10 @@ Test on a phone:
 - The Live Update does not show service alerts. The trip page still shows them.
 - The Live Update strings are in English only.
 - Back or a tapped stop closes the fork's trip page. Back from `MainActivity` does not return to it.
+- The trip page takes Back at the system's overlay priority, ahead of upstream's home-sheet handler,
+  which closes the app. That needs predictive back, on by default from Android 16 at targetSdk 36.
+  On Android 13–15 and older, it relies on being the last handler added, and after the app was
+  closed, Back on the trip page opened from the notification may close the app.
 - The fork's trip page has its own map, so a second Mapbox map is in memory while it is open over
   `MainActivity`'s map. It loads the rail shapes again (the repository caches them).
   Measured 2026-12-13, when the page was still its own activity (devOrange debug build, Pixel with

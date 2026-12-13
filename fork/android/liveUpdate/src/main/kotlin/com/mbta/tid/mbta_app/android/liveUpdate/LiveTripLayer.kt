@@ -2,13 +2,18 @@ package com.mbta.tid.mbta_app.android.liveUpdate
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.isVisible
@@ -193,8 +198,23 @@ private fun LiveTripLayerContent(
     }
     fun back() = leave(LiveTripLayer.backLink(current, globalRepository.state.value))
 
-    // Added after upstream's handlers, while the layer is open, so Back reaches this one first.
-    BackHandler(onBack = ::back)
+    // Back must reach the layer before upstream's handlers, whatever order they were added in:
+    // MapAndSheetPage's entrypoint handler finishes the activity, and after a cold start it
+    // composes after the layer. Overlay priority runs before the activity's whole dispatcher.
+    // Without predictive back (before Android 16 at targetSdk 36), only BackHandler runs, and it
+    // wins only if it was added last.
+    val onBack by rememberUpdatedState(::back)
+    BackHandler { onBack() }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        DisposableEffect(activity) {
+            val callback = OnBackInvokedCallback { onBack() }
+            activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                callback,
+            )
+            onDispose { activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
+        }
+    }
     CompositionLocalProvider(LocalViewModelStoreOwner provides model.storeOwner) {
         // Another trip gets a new page, with new view models.
         key(current.request.tripId) {
