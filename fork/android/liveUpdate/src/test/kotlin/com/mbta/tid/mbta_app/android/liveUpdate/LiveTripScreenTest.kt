@@ -108,6 +108,9 @@ class LiveTripScreenTest {
     private val sharedTripDetailsVM = MockTripDetailsViewModel()
     private val sharedTripDetailsPageVM = MockTripDetailsPageViewModel()
 
+    // Channels the page's own repositories left.
+    private val disconnects = mutableListOf<String>()
+
     @Before
     fun setUpKoin() {
         startKoin {
@@ -126,9 +129,13 @@ class LiveTripScreenTest {
                     single<Analytics> { MockAnalytics() }
                     single<Clock> { Clock.System }
                     single<ISentryRepository> { MockSentryRepository() }
-                    factory<ITripPredictionsRepository> { MockTripPredictionsRepository() }
+                    factory<ITripPredictionsRepository> {
+                        MockTripPredictionsRepository(onDisconnect = { disconnects += "trip" })
+                    }
                     factory<ITripRepository> { MockTripRepository() }
-                    factory<IVehicleRepository> { MockVehicleRepository() }
+                    factory<IVehicleRepository> {
+                        MockVehicleRepository(onDisconnect = { disconnects += "vehicle" })
+                    }
                     single(named("coroutineDispatcherIO")) { Dispatchers.Unconfined }
                     single<ITripDetailsViewModel> { sharedTripDetailsVM }
                     single<ITripDetailsPageViewModel> { sharedTripDetailsPageVM }
@@ -408,5 +415,27 @@ class LiveTripScreenTest {
         assertTrue(pageVM is TripDetailsPageViewModel)
         assertNotSame(sharedTripDetailsVM, tripDetailsVM)
         assertNotSame(sharedTripDetailsPageVM, pageVM)
+    }
+
+    @Test
+    fun `clearing the page's view models leaves their trip and vehicle channels`() {
+        // Cleared before handling setActive(false), as when the activity is destroyed: no page
+        // is composed here, so nothing sends it.
+        val store = ViewModelStore()
+        val owner =
+            object : ViewModelStoreOwner {
+                override val viewModelStore = store
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                rememberLiveTripViewModels()
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), disconnects)
+
+        store.clear()
+
+        assertEquals(listOf("trip", "vehicle"), disconnects)
     }
 }

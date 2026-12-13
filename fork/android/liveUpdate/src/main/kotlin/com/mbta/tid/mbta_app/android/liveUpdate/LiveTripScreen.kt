@@ -65,6 +65,8 @@ import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.response.AlertsStreamDataResponse
 import com.mbta.tid.mbta_app.repositories.ErrorKey
 import com.mbta.tid.mbta_app.repositories.IGlobalRepository
+import com.mbta.tid.mbta_app.repositories.ITripPredictionsRepository
+import com.mbta.tid.mbta_app.repositories.IVehicleRepository
 import com.mbta.tid.mbta_app.repositories.Settings
 import com.mbta.tid.mbta_app.routes.SheetRoutes
 import com.mbta.tid.mbta_app.usecases.AlertsUsecase
@@ -170,9 +172,31 @@ internal fun rememberLiveTripViewModels(): Pair<ITripDetailsViewModel, ITripDeta
 /**
  * A trip details view model with the dependencies upstream's Koin module gives its singleton. The
  * qualifier is checked against upstream's real module by `LiveTripKoinContractTest`.
+ *
+ * Clearing it leaves its channels. Upstream's view model leaves them only when it handles
+ * `setActive(false)`, and its singleton is never cleared. This one is cleared when the layer closes
+ * or the activity is destroyed (the app swiped away while the Live Update's service keeps the
+ * process), often before it has handled that event. Its channels then stay joined on upstream's
+ * socket, and a reopened page's join of the same topic times out, so the page never loads.
  */
-internal fun Scope.newLiveTripDetailsViewModel(): TripDetailsViewModel =
-    TripDetailsViewModel(get(), get(), get(), get(), get(), get(named("coroutineDispatcherIO")))
+internal fun Scope.newLiveTripDetailsViewModel(): TripDetailsViewModel {
+    val tripPredictions: ITripPredictionsRepository = get()
+    val vehicle: IVehicleRepository = get()
+    return TripDetailsViewModel(
+            get(),
+            get(),
+            tripPredictions,
+            get(),
+            vehicle,
+            get(named("coroutineDispatcherIO")),
+        )
+        .apply {
+            addCloseable {
+                tripPredictions.disconnect()
+                vehicle.disconnect()
+            }
+        }
+}
 
 /** What the trip page reads from the tracked session. */
 private data class Tracked(val request: LiveUpdateRequest, val vehicleId: String?)

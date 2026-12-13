@@ -75,7 +75,7 @@ The feature does not change upstream. Everything is in this folder:
 | `TripPage` | Reads the map and trip details view models to find the open trip page. It uses the trip details `context`, not `following`, which turns off when you move the map. |
 | `LiveUpdateOverlayInstaller` | Adds the pill above `MainActivity`'s content |
 | `LiveUpdateDeepLink` | Opens the trip: stop details with the app's stop deep link, as an `ACTION_VIEW` intent to `MainActivity`, or the trip page with a `LiveTripLayer.ACTION_OPEN` intent to `MainActivity` |
-| `LiveTripLayer`, `LiveTripScreen` | The fork's trip page, a `ComposeView` added over `MainActivity`'s content by `LiveUpdateOverlayInstaller` and shown while `LiveTripLayerModel.opened` is set. It reads `ACTION_OPEN` intents in `onCreate` and through `addOnNewIntentListener`, and keeps the open trip in saved state. It hosts upstream's `TripDetailsView` with its own `TripDetailsViewModel` and `TripDetailsPageViewModel` in the layer's own `ViewModelStore`, not the Koin singletons, so upstream's trip page keeps its own trip. The store is cleared once the closed page has faded out (200 ms), so reopening during the fade keeps the page. `MainActivity` and `ContentView` run under it, so the socket, error banner backgrounding, Sentry and the Mapbox config are upstream's own. The page reads `ContentView`'s alerts view model rather than joining `alerts:v3` again, which would close `ContentView`'s join and show "Error loading data". |
+| `LiveTripLayer`, `LiveTripScreen` | The fork's trip page, a `ComposeView` added over `MainActivity`'s content by `LiveUpdateOverlayInstaller` and shown while `LiveTripLayerModel.opened` is set. It reads `ACTION_OPEN` intents in `onCreate` and through `addOnNewIntentListener`, and keeps the open trip in saved state. It hosts upstream's `TripDetailsView` with its own `TripDetailsViewModel` and `TripDetailsPageViewModel` in the layer's own `ViewModelStore`, not the Koin singletons, so upstream's trip page keeps its own trip. The store is cleared once the closed page has faded out (200 ms), so reopening during the fade keeps the page. Clearing it also leaves the page's trip and vehicle channels, since upstream leaves them only when its page pauses. `MainActivity` and `ContentView` run under it, so the socket, error banner backgrounding, Sentry and the Mapbox config are upstream's own. The page reads `ContentView`'s alerts view model rather than joining `alerts:v3` again, which would close `ContentView`'s join and show "Error loading data". |
 | `LiveTripMap` | Upstream's `HomeMapView` with the page's own `MapViewModel`, so MainActivity's map keeps its state. It copies upstream's glue from `ContentView` and `MapAndSheetPage`: the viewport, and the trip details view model's map updates. |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |
 | `LiveUpdateService` | A foreground service with its own websocket. The app closes its socket in the background. |
@@ -243,6 +243,11 @@ Test on a phone:
   After a swipe-away, the destroyed `MainActivity`'s Mapbox memory stays until the next GC, so
   `dumpsys meminfo` can read about 600 MB high just after it. Force a GC (`am dumpheap`) before
   measuring.
+- JavaPhoenixClient 1.3.1 updates the socket's channel list without a lock. When two channels
+  join or leave at once on different threads, as the trip page's trip and vehicle channels do,
+  an update can be lost, and a join's reply is then dropped as "outdated" and retried until the
+  page is reopened. Seen once on 2026-12-13 after a swipe-away; not reproduced since. Upstream's
+  trip page has the same exposure.
 - The error banner view model is upstream's singleton. Its sheet route is set by whichever
   screen resumed last, so a banner can lag one screen change behind.
 - A tapped stop on the fork's trip page, opened from the More page, restarts `MainActivity`'s
