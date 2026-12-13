@@ -1,0 +1,54 @@
+name: Fork Android Check
+
+# Fork-only workflow. Runs the fork's code check (fork/android/ci/check.sh: format, feature tests
+# and lint) on every push to main and every pull request, so problems show up before a release tag.
+# The release and canary workflows run the same script.
+# Docs: fork/README.md ("CI")
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fork-android-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check fork code
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # TODO: Remove the ca-certificates upgrade once
+      # https://github.com/actions/runner-images/issues/15018 is resolved
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --only-upgrade ca-certificates
+          sudo apt-get install -y librsvg2-bin
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # No dependency cache, as the release workflow: no state shared between workflows.
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version-file: .tool-versions
+      - name: Check fork code
+        run: fork/android/ci/check.sh --no-daemon --no-build-cache
+      - name: Upload lint report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lint-report
+          path: androidApp/build/reports/lint-results-prodDebug.*
+          if-no-files-found: ignore
+          retention-days: 7
