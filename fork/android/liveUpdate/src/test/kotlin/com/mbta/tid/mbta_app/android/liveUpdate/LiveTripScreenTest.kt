@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -24,12 +26,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
 import com.mbta.tid.mbta_app.analytics.Analytics
 import com.mbta.tid.mbta_app.analytics.MockAnalytics
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
 import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.android.util.SettingsCache
 import com.mbta.tid.mbta_app.model.Direction
+import com.mbta.tid.mbta_app.model.ErrorBannerState
 import com.mbta.tid.mbta_app.model.RouteStopFilter
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.Vehicle
@@ -55,6 +59,7 @@ import com.mbta.tid.mbta_app.repositories.MockVehicleRepository
 import com.mbta.tid.mbta_app.repositories.Settings
 import com.mbta.tid.mbta_app.routes.SheetRoutes
 import com.mbta.tid.mbta_app.usecases.AlertsUsecase
+import com.mbta.tid.mbta_app.viewModel.ErrorBannerViewModel
 import com.mbta.tid.mbta_app.viewModel.IErrorBannerViewModel
 import com.mbta.tid.mbta_app.viewModel.ITripDetailsPageViewModel
 import com.mbta.tid.mbta_app.viewModel.ITripDetailsViewModel
@@ -139,6 +144,7 @@ class LiveTripScreenTest {
     private fun render(
         direction: Direction? = Direction("North", "Alewife", 0),
         map: (@Composable (PaddingValues, AlertsStreamDataResponse?) -> Unit)? = null,
+        bannerState: ErrorBannerViewModel.State = ErrorBannerViewModel.State(),
     ): Calls {
         val calls = Calls()
         val tripDetailsVM =
@@ -151,7 +157,7 @@ class LiveTripScreenTest {
                 onSetFilter = { calls.pageFilters += it }
             }
         val errorBanner =
-            object : IErrorBannerViewModel by MockErrorBannerViewModel() {
+            object : IErrorBannerViewModel by MockErrorBannerViewModel(bannerState) {
                 override fun setSheetRoute(sheetRoute: SheetRoutes?) {
                     calls.sheetRoutes += sheetRoute
                 }
@@ -209,6 +215,30 @@ class LiveTripScreenTest {
         assertEquals(listOf<SheetRoutes?>(SheetRoutes.TripDetails(filter)), calls.sheetRoutes)
         // MainActivity's ContentView, under the layer, runs the banner's background checks.
         assertEquals(0, calls.foregrounds)
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `the error banner's text uses the theme's text color, not black on its black card`() {
+        val error = ErrorBannerState.DataError(setOf("m"), setOf("d"), action = {})
+        render(
+            map = { _, _ -> Box(Modifier.fillMaxSize()) },
+            bannerState = ErrorBannerViewModel.State(errorState = error),
+        )
+        val context = RuntimeEnvironment.getApplication()
+
+        val text = compose.onNodeWithText(context.getString(R.string.error_loading_data))
+        text.assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        text.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertEquals(
+            Color(context.getColor(R.color.text)),
+            layouts.single().layoutInput.style.color,
+        )
+        compose
+            .onNodeWithContentDescription(context.getString(R.string.reload_data))
+            .assertIsEnabled()
+            .assertHasClickAction()
     }
 
     @Test

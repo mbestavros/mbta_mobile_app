@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -241,49 +242,55 @@ internal fun LiveTripScreen(
 
     val pageColor = route?.color?.let { Color.fromHex(it) } ?: colorResource(R.color.fill2)
 
+    // Upstream's sheet gives its content the theme's text color. The route color isn't a theme
+    // color, so without this, text that doesn't set its own color (the error banner's) is black,
+    // which is invisible on the banner's black card in dark mode.
+    val textColor = colorResource(R.color.text)
+
     @Composable
-    fun Page(topInset: Modifier) {
-        Column(
-            Modifier.fillMaxSize().background(pageColor).then(topInset).padding(top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (route != null && direction != null) {
-                TripDetailsPageHeader(route, direction, navCallbacks)
-            } else {
-                CompositionLocalProvider(IsLoadingSheetContents provides true) {
-                    TripDetailsPageHeader(
-                        route ?: ObjectCollectionBuilder.Single.route(),
-                        Direction(
-                            stringResource(R.string.loading),
-                            stringResource(R.string.loading),
-                            0,
-                        ),
-                        navCallbacks,
+    fun Page(topInset: Modifier) =
+        CompositionLocalProvider(LocalContentColor provides textColor) {
+            Column(
+                Modifier.fillMaxSize().background(pageColor).then(topInset).padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (route != null && direction != null) {
+                    TripDetailsPageHeader(route, direction, navCallbacks)
+                } else {
+                    CompositionLocalProvider(IsLoadingSheetContents provides true) {
+                        TripDetailsPageHeader(
+                            route ?: ObjectCollectionBuilder.Single.route(),
+                            Direction(
+                                stringResource(R.string.loading),
+                                stringResource(R.string.loading),
+                                0,
+                            ),
+                            navCallbacks,
+                        )
+                    }
+                }
+                ErrorBanner(errorBannerViewModel, Modifier.padding(bottom = 8.dp))
+                ChannelDebugView()
+                ScrollSeparatorColumn {
+                    TripDetailsView(
+                        filter,
+                        allAlerts = allAlerts,
+                        onOpenAlertDetails = ::openAlertDetails,
+                        openSheetRoute = { route -> openedStopId(route)?.let(onOpenStop) },
+                        openModal = { modal = it },
+                        now = now,
+                        routeAccents = accents,
+                        isTripDetailsPage = true,
+                        // Room below the last stop for the pill.
+                        modifier =
+                            Modifier.padding(horizontal = 10.dp)
+                                .navigationBarsPadding()
+                                .padding(bottom = PILL_CLEARANCE),
+                        tripDetailsVM = tripDetailsVM,
                     )
                 }
             }
-            ErrorBanner(errorBannerViewModel, Modifier.padding(bottom = 8.dp))
-            ChannelDebugView()
-            ScrollSeparatorColumn {
-                TripDetailsView(
-                    filter,
-                    allAlerts = allAlerts,
-                    onOpenAlertDetails = ::openAlertDetails,
-                    openSheetRoute = { route -> openedStopId(route)?.let(onOpenStop) },
-                    openModal = { modal = it },
-                    now = now,
-                    routeAccents = accents,
-                    isTripDetailsPage = true,
-                    // Room below the last stop for the pill.
-                    modifier =
-                        Modifier.padding(horizontal = 10.dp)
-                            .navigationBarsPadding()
-                            .padding(bottom = PILL_CLEARANCE),
-                    tripDetailsVM = tripDetailsVM,
-                )
-            }
         }
-    }
 
     Box(Modifier.fillMaxSize()) {
         if (map == null) {
