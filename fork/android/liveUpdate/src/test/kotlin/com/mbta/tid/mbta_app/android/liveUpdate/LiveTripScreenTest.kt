@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -27,10 +29,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.mbta.tid.mbta_app.analytics.Analytics
 import com.mbta.tid.mbta_app.analytics.MockAnalytics
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
 import com.mbta.tid.mbta_app.android.R
+import com.mbta.tid.mbta_app.android.state.subscribeToAlerts
 import com.mbta.tid.mbta_app.android.util.SettingsCache
 import com.mbta.tid.mbta_app.model.Direction
 import com.mbta.tid.mbta_app.model.ErrorBannerState
@@ -75,6 +81,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -239,6 +246,37 @@ class LiveTripScreenTest {
             .onNodeWithContentDescription(context.getString(R.string.reload_data))
             .assertIsEnabled()
             .assertHasClickAction()
+    }
+
+    @Test
+    fun `the page reads ContentView's alerts, and doesn't join the alerts channel again`() {
+        var connects = 0
+        val usecase =
+            AlertsUsecase(
+                MockAlertsRepository(onConnect = { connects++ }),
+                MockGlobalRepository(f.global),
+            )
+        val layerStore = ViewModelStore()
+        var underneath: AlertsStreamDataResponse? = null
+        var layer: AlertsStreamDataResponse? = null
+        compose.setContent {
+            // MainActivity's ContentView, under the layer.
+            underneath = subscribeToAlerts(usecase)
+            // The layer has its own ViewModelStore.
+            val layerOwner = remember {
+                object : ViewModelStoreOwner {
+                    override val viewModelStore = layerStore
+                }
+            }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides layerOwner) {
+                layer = activityAlerts(usecase)
+            }
+        }
+        compose.waitUntil(5_000) { layer != null }
+        compose.waitForIdle()
+
+        assertEquals(1, connects)
+        assertSame(underneath, layer)
     }
 
     @Test

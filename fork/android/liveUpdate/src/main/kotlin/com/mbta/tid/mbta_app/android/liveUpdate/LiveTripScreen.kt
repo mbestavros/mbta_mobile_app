@@ -1,5 +1,6 @@
 package com.mbta.tid.mbta_app.android.liveUpdate
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mbta.tid.mbta_app.android.ModalRoutes
@@ -45,6 +47,7 @@ import com.mbta.tid.mbta_app.android.component.sheet.SheetValue
 import com.mbta.tid.mbta_app.android.component.sheet.rememberBottomSheetScaffoldState
 import com.mbta.tid.mbta_app.android.component.sheet.rememberStandardBottomSheetState
 import com.mbta.tid.mbta_app.android.pages.ExplainerPage
+import com.mbta.tid.mbta_app.android.state.AlertsViewModel
 import com.mbta.tid.mbta_app.android.state.getGlobalData
 import com.mbta.tid.mbta_app.android.state.subscribeToAlerts
 import com.mbta.tid.mbta_app.android.tripDetails.TripDetailsPageHeader
@@ -64,6 +67,7 @@ import com.mbta.tid.mbta_app.repositories.ErrorKey
 import com.mbta.tid.mbta_app.repositories.IGlobalRepository
 import com.mbta.tid.mbta_app.repositories.Settings
 import com.mbta.tid.mbta_app.routes.SheetRoutes
+import com.mbta.tid.mbta_app.usecases.AlertsUsecase
 import com.mbta.tid.mbta_app.utils.NavigationCallbacks
 import com.mbta.tid.mbta_app.viewModel.IErrorBannerViewModel
 import com.mbta.tid.mbta_app.viewModel.ITripDetailsPageViewModel
@@ -189,7 +193,7 @@ internal fun LiveTripScreen(
     tripDetailsVM: ITripDetailsViewModel,
     tripDetailsPageVM: ITripDetailsPageViewModel,
     errorBannerViewModel: IErrorBannerViewModel = koinInject(),
-    allAlerts: AlertsStreamDataResponse? = subscribeToAlerts(),
+    allAlerts: AlertsStreamDataResponse? = activityAlerts(),
     map: (@Composable (sheetPadding: PaddingValues, AlertsStreamDataResponse?) -> Unit)? = null,
     pill: @Composable () -> Unit = {},
 ) {
@@ -354,6 +358,25 @@ internal fun LiveTripScreen(
 }
 
 private val PILL_CLEARANCE = 72.dp
+
+/**
+ * The alerts MainActivity's ContentView, under the layer, subscribes to. The layer must not
+ * subscribe again: a second `alerts:v3` join on upstream's socket closes the first, so the two
+ * channels close each other in turn, and each failure shows upstream's "Error loading data" banner
+ * (its error key is for every page). This reads the activity's AlertsViewModel, the instance
+ * ContentView's `subscribeToAlerts` connects, keyed as `viewModel` keys it. Outside an activity
+ * (tests), it subscribes itself.
+ */
+@Composable
+internal fun activityAlerts(
+    alertsUsecase: AlertsUsecase = koinInject(),
+): AlertsStreamDataResponse? {
+    val activity = LocalActivity.current as? ViewModelStoreOwner
+    if (activity == null) return subscribeToAlerts(alertsUsecase)
+    val alertsVM: AlertsViewModel =
+        viewModel(viewModelStoreOwner = activity, factory = AlertsViewModel.Factory(alertsUsecase))
+    return alertsVM.alertFlow.collectAsState().value
+}
 
 /**
  * The stop that a tap in the trip list opens, or null. Upstream opens the stop's overview
