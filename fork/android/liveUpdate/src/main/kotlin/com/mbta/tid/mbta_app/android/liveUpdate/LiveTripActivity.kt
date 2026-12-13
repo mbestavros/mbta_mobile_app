@@ -107,12 +107,18 @@ class LiveTripActivity : ComponentActivity() {
 
         /**
          * Opens the trip page of [request]. Also from a notification, so in a new task if needed.
+         *
+         * An open trip page is moved to the front (REORDER_TO_FRONT) and gets the intent in
+         * [onNewIntent]. Not singleTop: this page is never the task's root, and when the system
+         * reuses a singleTop page that isn't the root at the top of a background task, it drops the
+         * open animation. The notification shade then waits for its 1 s animation timeout before it
+         * closes. Seen on Android 16.
          */
         fun intent(context: Context, request: LiveUpdateRequest, vehicleId: String?): Intent =
             request
                 .writeTo(Intent(context, LiveTripActivity::class.java))
                 .putExtra(EXTRA_VEHICLE_ID, vehicleId)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
 
         /**
          * Where Back goes: null to finish and show the MainActivity below as the rider left it. As

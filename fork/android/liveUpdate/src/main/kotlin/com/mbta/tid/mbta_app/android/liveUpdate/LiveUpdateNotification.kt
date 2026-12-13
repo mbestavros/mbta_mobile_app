@@ -270,7 +270,10 @@ object LiveUpdateNotification {
             target?.intent(context)
                 ?: context.packageManager.getLaunchIntentForPackage(context.packageName)
                 ?: return null
-        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        // The trip page sets its own flags (see LiveTripActivity.intent).
+        if (target !is LiveUpdateDeepLink.Target.TripPage) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
         return PendingIntent.getActivity(
             context,
             REQUEST_OPEN,
