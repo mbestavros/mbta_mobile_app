@@ -104,7 +104,7 @@ class LiveTripLayerTest {
     }
 
     @Test
-    fun `the page's view models stay for the same trip, and go when the layer closes or changes trip`() {
+    fun `the page's view models stay for the same trip, and go when the closed layer has faded out or changes trip`() {
         val model = LiveTripLayerModel(SavedStateHandle())
         model.open(opened)
         val first = probe(model)
@@ -117,8 +117,25 @@ class LiveTripLayerTest {
         val second = probe(model)
         assertNotSame(first, second)
 
+        // The page still shows while the layer fades out.
         model.close()
+        assertFalse(second.cleared)
+        model.releasePage()
         assertTrue(second.cleared)
+    }
+
+    @Test
+    fun `reopened while fading out, the page keeps its view models`() {
+        val model = LiveTripLayerModel(SavedStateHandle())
+        model.open(opened)
+        val first = probe(model)
+
+        model.close()
+        model.open(opened)
+        // A fade out cut short by a reopen must not clear the reopened page.
+        model.releasePage()
+        assertFalse(first.cleared)
+        assertSame(first, probe(model))
     }
 
     @Test

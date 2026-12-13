@@ -4,16 +4,25 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.isVisible
@@ -22,7 +31,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.mbta.tid.mbta_app.android.MainActivity
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
@@ -31,7 +39,6 @@ import com.mbta.tid.mbta_app.repositories.IGlobalRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 /**
@@ -111,12 +118,13 @@ internal object LiveTripLayer {
                 setViewCompositionStrategy(
                     ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
                 )
-                setContent { MyApplicationTheme { LiveTripLayerContent(activity, model) } }
+                // The ComposeView itself: LocalView inside is its child AndroidComposeView.
+                val layerView = this
+                setContent {
+                    MyApplicationTheme { LiveTripLayerContent(activity, model, layerView) }
+                }
             }
         view.isVisible = model.opened.value != null
-        activity.lifecycleScope.launch {
-            model.opened.collect { view.isVisible = it != null }
-        }
         return view
     }
 
@@ -159,10 +167,15 @@ internal class LiveTripLayerModel(private val saved: SavedStateHandle) : ViewMod
         saved[KEY] = LiveTripLayer.save(next)
     }
 
+    /** Closes the layer. The page's view models stay until it has faded out: see [releasePage]. */
     fun close() {
         _opened.value = null
         saved.remove<Intent>(KEY)
-        resetStore()
+    }
+
+    /** Clears the page's view models once a closed layer has faded out. */
+    fun releasePage() {
+        if (_opened.value == null) resetStore()
     }
 
     private fun resetStore() {
@@ -183,10 +196,19 @@ internal class LiveTripLayerModel(private val saved: SavedStateHandle) : ViewMod
 private fun LiveTripLayerContent(
     activity: MainActivity,
     model: LiveTripLayerModel,
+    layerView: View,
     globalRepository: IGlobalRepository = koinInject(),
 ) {
     val opened by model.opened.collectAsState()
-    val current = opened ?: return
+    // The trip last shown, kept while the closed layer fades out.
+    var shown by remember { mutableStateOf(opened) }
+    if (opened != null && opened != shown) shown = opened
+
+    // Shown at once when the activity starts with the layer open (no upstream screen flashes).
+    val visibility = remember { MutableTransitionState(opened != null) }
+    visibility.targetState = opened != null
+    val inUse = visibility.currentState || visibility.targetState
+    SideEffect { layerView.isVisible = inUse }
 
     /** Closes the layer, then opens [link] in MainActivity, under the layer. */
     fun leave(link: LiveUpdateDeepLink.Link?) {
@@ -196,34 +218,52 @@ private fun LiveTripLayerContent(
             SentLinks.sent(link)
         }
     }
-    fun back() = leave(LiveTripLayer.backLink(current, globalRepository.state.value))
+    fun back() {
+        val current = model.opened.value ?: return
+        leave(LiveTripLayer.backLink(current, globalRepository.state.value))
+    }
 
-    // Back must reach the layer before upstream's handlers, whatever order they were added in:
-    // MapAndSheetPage's entrypoint handler finishes the activity, and after a cold start it
-    // composes after the layer. Overlay priority runs before the activity's whole dispatcher.
-    // Without predictive back (before Android 16 at targetSdk 36), only BackHandler runs, and it
-    // wins only if it was added last.
-    val onBack by rememberUpdatedState(::back)
-    BackHandler { onBack() }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        DisposableEffect(activity) {
-            val callback = OnBackInvokedCallback { onBack() }
-            activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
-                callback,
-            )
-            onDispose { activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
+    if (opened != null) {
+        // Back must reach the layer before upstream's handlers, whatever order they were added
+        // in: MapAndSheetPage's entrypoint handler finishes the activity, and after a cold start
+        // it composes after the layer. Overlay priority runs before the activity's whole
+        // dispatcher. Without predictive back (before Android 16 at targetSdk 36), only
+        // BackHandler runs, and it wins only if it was added last.
+        BackHandler { back() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            DisposableEffect(activity) {
+                val callback = OnBackInvokedCallback { back() }
+                activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                    callback,
+                )
+                onDispose {
+                    activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+                }
+            }
         }
     }
-    CompositionLocalProvider(LocalViewModelStoreOwner provides model.storeOwner) {
-        // Another trip gets a new page, with new view models.
-        key(current.request.tripId) {
-            LiveTripRoute(
-                current.request,
-                current.vehicleId,
-                onBack = ::back,
-                onOpenStop = { leave(LiveUpdateDeepLink.stopLink(it)) },
-            )
+
+    AnimatedVisibility(
+        visibleState = visibility,
+        enter = fadeIn(tween(FADE_MILLIS)),
+        exit = fadeOut(tween(FADE_MILLIS)),
+    ) {
+        val current = shown ?: return@AnimatedVisibility
+        // Leaves the composition once the fade out ends; only then are the view models cleared.
+        DisposableEffect(Unit) { onDispose { model.releasePage() } }
+        CompositionLocalProvider(LocalViewModelStoreOwner provides model.storeOwner) {
+            // Another trip gets a new page, with new view models.
+            key(current.request.tripId) {
+                LiveTripRoute(
+                    current.request,
+                    current.vehicleId,
+                    onBack = ::back,
+                    onOpenStop = { leave(LiveUpdateDeepLink.stopLink(it)) },
+                )
+            }
         }
     }
 }
+
+private const val FADE_MILLIS = 200
