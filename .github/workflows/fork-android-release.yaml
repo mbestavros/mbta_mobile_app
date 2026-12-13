@@ -42,11 +42,7 @@ jobs:
           distribution: temurin
           java-version-file: .tool-versions
       - name: Check fork code
-        run: |
-          ./gradlew --no-daemon --no-build-cache \
-            --init-script fork/android/fork.init.gradle \
-            :spotlessForkKotlinCheck \
-            :androidApp:testProdDebugUnitTest --tests '*liveUpdate*'
+        run: fork/android/ci/check.sh --no-daemon --no-build-cache
 
       # Tag fork-android-vX.Y.Z-N gives version code X*1000000 + Y*10000 + Z*100 + N, so codes
       # only go up as versions go up. A manual run is unsigned only and uses the run number.

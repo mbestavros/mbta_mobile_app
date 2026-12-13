@@ -70,11 +70,7 @@ jobs:
           java-version-file: .tool-versions
       - name: Check fork code
         id: check
-        run: |
-          ./gradlew --no-daemon --no-build-cache \
-            --init-script fork/android/fork.init.gradle \
-            :spotlessForkKotlinCheck \
-            :androidApp:testProdDebugUnitTest --tests '*liveUpdate*'
+        run: fork/android/ci/check.sh --no-daemon --no-build-cache
       - name: Build prod release
         id: build
         run: |
@@ -121,7 +117,7 @@ jobs:
           if [ "${REBASE}" != success ]; then
             stage="The rebase onto upstream main failed (a conflict, or the fetch failed)."
           elif [ "${CHECK}" != success ]; then
-            stage="Fork code fails to compile, format or pass its tests on upstream main."
+            stage="Fork code fails to compile, format, pass its tests or pass lint on upstream main."
           elif [ "${BUILD}" != success ]; then
             stage="The prod release build or the APK check fails on upstream main."
           else
