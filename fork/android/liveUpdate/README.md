@@ -224,6 +224,16 @@ Test on a phone:
   Crashes there before `MainActivity` opens are not reported to Sentry.
 - The fork's trip page has its own map, so a second Mapbox map is in memory while `MainActivity`
   is in the back stack. It loads the rail shapes again (the repository caches them).
+  Measured 2026-12-13 (devOrange debug build, Pixel with 16 GB, `dumpsys meminfo` total PSS):
+  | State | MainActivity only | With the trip page | Trip page cost |
+  |---|---|---|---|
+  | Foreground | 680–760 MB | 950–980 MB | about 200 MB (native +130, GL +70) |
+  | Background (Home, tracking on) | 530 MB | 680 MB | about 150 MB (native +120) |
+
+  Closing the page gives it all back: after 5 open/close cycles the process settled at 745 MB with
+  one activity, so nothing leaks. The closed page's activity lingers until the next GC (up to about
+  30 s). The Live Update's foreground service keeps the process from being killed early, so
+  this matters most on phones with little RAM.
 - The error banner view model is upstream's singleton. Its sheet route is set by whichever
   screen resumed last, so a banner can lag one screen change behind.
 - A tapped stop on the fork's trip page, opened from the More page, restarts `MainActivity`'s
