@@ -84,7 +84,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 // A plain Application: MainApplication needs Firebase, which unit tests don't have.
-// SDK 35: Robolectric's SDK 36 runtime needs Java 21, CI uses Java 17.
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class LiveTripScreenTest {

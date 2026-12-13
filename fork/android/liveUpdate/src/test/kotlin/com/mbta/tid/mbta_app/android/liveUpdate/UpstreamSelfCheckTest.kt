@@ -22,7 +22,6 @@ import org.robolectric.shadows.ShadowToast
 
 /** The runtime checks that report a broken assumption about upstream (see [UpstreamContract]). */
 // A plain Application: MainApplication needs Firebase, which unit tests don't have.
-// SDK 35: Robolectric's SDK 36 runtime needs Java 21, CI uses Java 17.
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class UpstreamSelfCheckTest {
