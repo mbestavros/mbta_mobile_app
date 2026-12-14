@@ -26,6 +26,7 @@ class MirroredUpstreamTest {
     )
 
     private val app = "androidApp/src/main/java/com/mbta/tid/mbta_app/android"
+    private val shared = "shared/src/commonMain/kotlin/com/mbta/tid/mbta_app"
 
     private val mirrored =
         listOf(
@@ -92,6 +93,41 @@ class MirroredUpstreamTest {
                 Regex("""LifecycleResumeEffect\(Unit\) \{(?=\s*tripDetailsVM\.setActive)"""),
                 "LiveTripConnection: upstream's pages join the trip's channels on the app's socket",
                 "f35cc0ef0a2f860c",
+            ),
+            Mirrored(
+                "MapLayerManager.setLayers",
+                "$app/map/MapLayerManager.kt",
+                Regex("""private suspend fun setLayers\([^)]*\) \{"""),
+                "TripStopsLayerManager: it filters the stop layers that addLayers sets",
+                "c7b13715e93b9645",
+            ),
+            Mirrored(
+                "MapViewModel trip layer state",
+                "$shared/viewModel/MapViewModel.kt",
+                Regex("""LaunchedEffect\(\s*stopId,\s*stopMapData,[^)]*\) \{"""),
+                "TripStopsLayerManager: it reads the trip's stops from State.TripDetails",
+                "a7e3a6b63598757b",
+            ),
+            Mirrored(
+                "MapViewModel updateMapDisplay",
+                "$shared/viewModel/MapViewModel.kt",
+                Regex("""private suspend fun updateMapDisplay\([^)]*\) \{"""),
+                "TripStopsLayerManager: stop layers change only through addLayers",
+                "d5958bfb4c798bf9",
+            ),
+            Mirrored(
+                "TripStopRow tap",
+                "$app/tripDetails/TripStopRow.kt",
+                Regex("""val onTapRow: \(\) -> Unit = \{"""),
+                "LiveTripScreen's stop taps: only a row that is not the target reaches the fork",
+                "106f9ad0f8ee79f9",
+            ),
+            Mirrored(
+                "TripDetailsView stop tap",
+                "$app/tripDetails/TripDetailsView.kt",
+                Regex("""fun onTapStop\(stop: TripDetailsStopList\.Entry\) \{"""),
+                "LiveTripScreen's stop taps: a tap opens StopOverview of the parent station",
+                "6f9e0b51c85a5c5f",
             ),
         )
 

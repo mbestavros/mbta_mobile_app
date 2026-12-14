@@ -26,11 +26,13 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -47,6 +49,7 @@ import com.mbta.tid.mbta_app.model.RouteStopFilter
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.Vehicle
 import com.mbta.tid.mbta_app.model.response.AlertsStreamDataResponse
+import com.mbta.tid.mbta_app.model.tripDetailsPage.TripData
 import com.mbta.tid.mbta_app.network.MockPhoenixSocket
 import com.mbta.tid.mbta_app.network.PhoenixSocket
 import com.mbta.tid.mbta_app.repositories.IDebugRepository
@@ -68,6 +71,7 @@ import com.mbta.tid.mbta_app.repositories.MockVehicleRepository
 import com.mbta.tid.mbta_app.repositories.Settings
 import com.mbta.tid.mbta_app.routes.SheetRoutes
 import com.mbta.tid.mbta_app.usecases.AlertsUsecase
+import com.mbta.tid.mbta_app.utils.EasternTimeInstant
 import com.mbta.tid.mbta_app.viewModel.ErrorBannerViewModel
 import com.mbta.tid.mbta_app.viewModel.IErrorBannerViewModel
 import com.mbta.tid.mbta_app.viewModel.ITripDetailsPageViewModel
@@ -175,6 +179,7 @@ class LiveTripScreenTest {
         val tripFilters = mutableListOf<TripDetailsPageFilter?>()
         val pageFilters = mutableListOf<TripDetailsPageFilter?>()
         val sheetRoutes = mutableListOf<SheetRoutes?>()
+        val openedStops = mutableListOf<String>()
         var backs = 0
         var foregrounds = 0
     }
@@ -183,10 +188,11 @@ class LiveTripScreenTest {
         direction: Direction? = Direction("North", "Alewife", 0),
         map: (@Composable (PaddingValues, AlertsStreamDataResponse?) -> Unit)? = null,
         bannerState: ErrorBannerViewModel.State = ErrorBannerViewModel.State(),
+        tripState: TripDetailsViewModel.State = TripDetailsViewModel.State(),
     ): Calls {
         val calls = Calls()
         val tripDetailsVM =
-            MockTripDetailsViewModel().apply {
+            MockTripDetailsViewModel(tripState).apply {
                 onSetContext = { calls.contexts += it }
                 onSetFilters = { calls.tripFilters += it }
             }
@@ -209,7 +215,7 @@ class LiveTripScreenTest {
                 LiveTripScreen(
                     filter,
                     onBack = { calls.backs++ },
-                    onOpenStop = {},
+                    onOpenStop = { calls.openedStops += it },
                     tripDetailsVM = tripDetailsVM,
                     tripDetailsPageVM = pageVM,
                     errorBannerViewModel = errorBanner,
@@ -349,6 +355,79 @@ class LiveTripScreenTest {
         assertEquals(listOf(expected), calls.tripFilters.filterNotNull())
     }
 
+    @Test
+    fun `a tap on a later stop of the tracked trip offers it as the destination`() {
+        val controller = LiveUpdateController(RuntimeEnvironment.getApplication())
+        val vehicle = f.vehicle(Vehicle.CurrentStatus.StoppedAt, 10)
+        val sinceFixture = EasternTimeInstant.now() - f.now
+        val snapshot =
+            f.snapshot(vehicle, (2..5).associate { it * 10 to sinceFixture + (it * 2).minutes })
+        controller.publish(
+            LiveUpdateSession(f.request, snapshot, TrackingAnchor.from(snapshot, f.request)),
+        )
+        val pageFilter = LiveUpdateDeepLink.tripPageFilter(f.request, "v1", f.global)
+        val tripDetailsVM =
+            MockTripDetailsViewModel(
+                TripDetailsViewModel.State(
+                    tripData = TripData(pageFilter, f.trip, null, null, vehicle),
+                    stopList = snapshot.stopList,
+                    context = TripDetailsViewModel.Context.TripDetails,
+                ),
+            )
+        val pageVM =
+            MockTripDetailsPageViewModel(
+                TripDetailsPageViewModel.State(Direction("North", "Alewife", 0), f.trip),
+            )
+        val openedStops = mutableListOf<String>()
+        compose.setContent {
+            MyApplicationTheme {
+                LiveTripRoute(
+                    f.request,
+                    vehicleId = "v1",
+                    onBack = {},
+                    onOpenStop = { openedStops += it },
+                    controller = controller,
+                    connection = connection(),
+                    viewModels = tripDetailsVM to pageVM,
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        // A later stop opens the menu, not its details. "View stop details" opens them. On this
+        // small test screen the pill covers the row, so the row's click action is used.
+        tapRow("D")
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), openedStops)
+        compose
+            .onNodeWithText(string(R.string.live_update_stop_details))
+            .assertIsEnabled()
+            .performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(f.stopD.id), openedStops)
+        assertEquals(null, controller.session.value?.request?.destinationStopId)
+
+        // "Set as destination" sets it as the destination.
+        tapRow("D")
+        compose.waitForIdle()
+        compose
+            .onNodeWithText(string(R.string.live_update_stop_set_destination))
+            .assertIsEnabled()
+            .performClick()
+        compose.waitForIdle()
+
+        val request = controller.session.value?.request
+        assertEquals(f.stopD.id, request?.destinationStopId)
+        assertEquals(40, request?.destinationStopSequence)
+    }
+
+    private fun tapRow(text: String) {
+        compose
+            .onAllNodes(hasText(text) and hasClickAction())
+            .onFirst()
+            .performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
     private fun renderPill(session: LiveUpdateSession) {
@@ -359,11 +438,11 @@ class LiveTripScreenTest {
     }
 
     @Test
-    fun `the trip page's pill is a button that opens the destination picker`() {
+    fun `the trip page's pill is a button that opens the tracking sheet`() {
         renderPill(LiveUpdateSession(f.request))
 
         compose
-            .onNodeWithText(string(R.string.live_update_overlay_choose_destination))
+            .onNodeWithText(string(R.string.live_update_overlay_tap_stop))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assertHasClickAction()
             .assertIsEnabled()
@@ -380,9 +459,7 @@ class LiveTripScreenTest {
     fun `the trip page has no pill once another trip is tracked`() {
         renderPill(LiveUpdateSession(f.request.copy(tripId = "other")))
 
-        compose
-            .onNodeWithText(string(R.string.live_update_overlay_choose_destination))
-            .assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.live_update_overlay_tap_stop)).assertDoesNotExist()
     }
 
     @Test
@@ -416,6 +493,30 @@ class LiveTripScreenTest {
         compose.waitForIdle()
 
         assertEquals(1, calls.backs)
+    }
+
+    @Test
+    fun `a tap on a stop row reaches the page with its station, and the target row's doesn't`() {
+        // The vehicle is at A, and the page targets the boarding stop C. D and E follow it. The
+        // page reads the real clock, so the predictions are in the future of the real time.
+        val vehicle = f.vehicle(Vehicle.CurrentStatus.StoppedAt, 10)
+        val sinceFixture = EasternTimeInstant.now() - f.now
+        val arrivals = (2..5).associate { it * 10 to sinceFixture + (it * 2).minutes }
+        val tripState =
+            TripDetailsViewModel.State(
+                tripData = TripData(filter, f.trip, null, null, vehicle),
+                stopList = f.snapshot(vehicle, arrivals).stopList,
+                context = TripDetailsViewModel.Context.TripDetails,
+            )
+        val calls = render(tripState = tripState)
+
+        compose.onAllNodesWithText("D").onFirst().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(f.stopD.id), calls.openedStops)
+
+        compose.onAllNodesWithText("C").onFirst().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(f.stopD.id), calls.openedStops)
     }
 
     @Test

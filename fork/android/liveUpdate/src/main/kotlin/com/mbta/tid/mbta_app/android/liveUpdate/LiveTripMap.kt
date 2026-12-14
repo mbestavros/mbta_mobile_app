@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mapbox.maps.extension.compose.animation.viewport.rememberMapViewportState
@@ -66,9 +67,9 @@ internal fun Scope.newLiveTripMapViewModel(): MapViewModel =
  *   forwards them
  * - the alerts, for the stop pins
  *
- * It shows only the trip's vehicle, so it opens no vehicles channel of its own. It never starts
- * location updates: upstream's trip page hides the rider's location. A tap on a stop pin opens that
- * stop's details, as a tap in the list does.
+ * It shows only the trip's vehicle, so it opens no vehicles channel of its own, and only the trip's
+ * stops ([TripStopsMapViewModel]). It never starts location updates: upstream's trip page hides the
+ * rider's location. A tap on a stop pin opens that stop's details, as a tap in the list does.
  *
  * Two differences from `MapAndSheetPage`, both because this page only ever shows a trip:
  * - It forwards the selected vehicle whatever the filter. Upstream forwards it only while a trip
@@ -105,6 +106,10 @@ internal fun LiveTripMap(
         mapVM.setViewportManager(viewportProvider)
         onDispose {}
     }
+    // HomeMapView gets the stop filter's wrapper. The glue above and below talks to mapVM itself.
+    val context = LocalContext.current
+    val filteredMapVM =
+        remember(mapVM, context) { TripStopsMapViewModel(mapVM, context.applicationContext) }
     val locationDataManager = remember { LocationDataManager() }
     val isTargetingState = remember { mutableStateOf(false) }
 
@@ -129,7 +134,7 @@ internal fun LiveTripMap(
         handleStopNavigation = onOpenStop,
         handleVehicleTap = {},
         vehiclesData = emptyList(),
-        viewModel = mapVM,
+        viewModel = filteredMapVM,
         // The page header has the back button.
         navCallbacks =
             NavigationCallbacks(

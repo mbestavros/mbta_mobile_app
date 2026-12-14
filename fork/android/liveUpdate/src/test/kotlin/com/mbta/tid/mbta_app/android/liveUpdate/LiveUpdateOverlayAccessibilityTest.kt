@@ -10,8 +10,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -21,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
 import com.mbta.tid.mbta_app.android.R
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,31 +35,26 @@ class LiveUpdateOverlayAccessibilityTest {
     private fun string(id: Int, vararg args: Any) =
         RuntimeEnvironment.getApplication().getString(id, *args)
 
-    private val alewife = DestinationChoice("place-alfcl", 5, "Alewife", "10:05 AM")
-    private val davis = DestinationChoice("place-davis", 6, "Davis", null)
-
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 
     private val hasNoRole = SemanticsMatcher.keyNotDefined(SemanticsProperties.Role)
-    private val isNotSelectable = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+    private val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
 
     private fun setSheet(
-        choices: List<DestinationChoice>?,
-        selectedStopSequence: Int?,
+        destinationName: String?,
         canPostPromoted: Boolean = true,
-        onChoose: (DestinationChoice?) -> Unit = {},
+        onClearDestination: () -> Unit = {},
         onStop: () -> Unit = {},
         onOpenSettings: () -> Unit = {},
     ) {
         compose.setContent {
             MyApplicationTheme {
-                DestinationSheetContent(
+                TrackingSheetContent(
                     state = null,
                     canPostPromoted = canPostPromoted,
                     boardingStopName = "Park Street",
-                    choices = choices,
-                    selectedStopSequence = selectedStopSequence,
-                    onChoose = onChoose,
+                    destinationName = destinationName,
+                    onClearDestination = onClearDestination,
                     onStop = onStop,
                     onOpenSettings = onOpenSettings,
                 )
@@ -139,76 +131,40 @@ class LiveUpdateOverlayAccessibilityTest {
     }
 
     @Test
-    fun noDestinationIsSelectedByDefault() {
-        setSheet(listOf(alewife, davis), selectedStopSequence = null)
+    fun clearDestinationIsAButtonThatReadsItsDetail() {
+        var clears = 0
+        setSheet("Davis", onClearDestination = { clears++ })
 
         compose
-            .onNodeWithText(string(R.string.live_update_sheet_no_destination), substring = true)
-            .assert(hasRole(Role.RadioButton))
-            .assertIsSelected()
-        compose.onNodeWithText("Alewife", substring = true).assertIsNotSelected()
-        compose.onNodeWithText("Davis", substring = true).assertIsNotSelected()
-    }
-
-    @Test
-    fun chosenDestinationIsSelected() {
-        setSheet(listOf(alewife, davis), selectedStopSequence = davis.stopSequence)
-
-        compose
-            .onNodeWithText("Davis", substring = true)
-            .assert(hasRole(Role.RadioButton))
-            .assertIsEnabled()
-            .assertIsSelected()
-        compose.onNodeWithText("Alewife", substring = true).assertIsNotSelected()
-        compose
-            .onNodeWithText(string(R.string.live_update_sheet_no_destination), substring = true)
-            .assertIsNotSelected()
-    }
-
-    @Test
-    fun noDestinationRowReadsItsDetail() {
-        setSheet(listOf(alewife), selectedStopSequence = null)
-
-        compose
-            .onNodeWithText(
-                string(R.string.live_update_sheet_no_destination_detail, "Park Street"),
-                substring = true,
+            .onNodeWithText(string(R.string.live_update_sheet_clear_destination, "Davis"))
+            .assert(hasRole(Role.Button))
+            .assert(
+                hasText(
+                    string(R.string.live_update_sheet_no_destination_detail, "Park Street"),
+                ),
             )
-            .assertIsSelected()
-    }
-
-    @Test
-    fun tappingARowChoosesIt() {
-        var chosen: DestinationChoice? = davis
-        setSheet(
-            listOf(alewife, davis),
-            selectedStopSequence = davis.stopSequence,
-            onChoose = { chosen = it },
-        )
-
-        compose.onNodeWithText("Alewife", substring = true).performClick()
-        assertEquals(alewife, chosen)
-        compose
-            .onNodeWithText(string(R.string.live_update_sheet_no_destination), substring = true)
+            .assertIsEnabled()
             .performClick()
-        assertNull(chosen)
+        assertEquals(1, clears)
     }
 
     @Test
-    fun loadingRowIsNotAChoice() {
-        setSheet(choices = null, selectedStopSequence = null)
+    fun withoutDestinationTheSheetExplainsHowToPickOne() {
+        setSheet(destinationName = null)
 
         compose
-            .onNodeWithText(string(R.string.live_update_sheet_loading))
+            .onNodeWithText(string(R.string.live_update_sheet_choose_hint))
             .assert(hasNoRole)
-            .assert(isNotSelectable)
             .assertHasNoClickAction()
+        compose
+            .onNodeWithText(string(R.string.live_update_sheet_clear_destination, "Davis"))
+            .assertDoesNotExist()
     }
 
     @Test
     fun stopButtonIsAnEnabledButton() {
         var stops = 0
-        setSheet(listOf(alewife), selectedStopSequence = null, onStop = { stops++ })
+        setSheet("Davis", onStop = { stops++ })
 
         compose
             .onNodeWithText(string(R.string.live_update_sheet_stop))
@@ -221,18 +177,36 @@ class LiveUpdateOverlayAccessibilityTest {
     @Test
     fun promotionSettingsRowIsAButton() {
         var opens = 0
-        setSheet(
-            listOf(alewife),
-            selectedStopSequence = null,
-            canPostPromoted = false,
-            onOpenSettings = { opens++ },
-        )
+        setSheet(null, canPostPromoted = false, onOpenSettings = { opens++ })
 
         compose
             .onNodeWithText(string(R.string.live_update_sheet_enable))
             .assert(hasRole(Role.Button))
             .performClick()
         assertEquals(1, opens)
+    }
+
+    @Test
+    fun stopMenuNamesTheStopAndOffersTwoEnabledButtons() {
+        var getOffs = 0
+        var details = 0
+        compose.setContent {
+            MyApplicationTheme { StopActionContent("Davis", { getOffs++ }, { details++ }) }
+        }
+
+        compose.onNodeWithText("Davis").assert(isHeading)
+        compose
+            .onNodeWithText(string(R.string.live_update_stop_set_destination))
+            .assert(hasRole(Role.Button))
+            .assertIsEnabled()
+            .performClick()
+        assertEquals(1, getOffs)
+        compose
+            .onNodeWithText(string(R.string.live_update_stop_details))
+            .assert(hasRole(Role.Button))
+            .assertIsEnabled()
+            .performClick()
+        assertEquals(1, details)
     }
 
     private fun setSwitchDialog(

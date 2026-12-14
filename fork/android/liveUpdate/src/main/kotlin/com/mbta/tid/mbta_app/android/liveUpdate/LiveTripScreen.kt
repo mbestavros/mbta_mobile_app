@@ -141,21 +141,51 @@ internal fun LiveTripRoute(
     val hideMaps = SettingsCache.get(Settings.HideMaps)
     if (!settingsLoaded) return
     val mapVM = if (hideMaps) null else rememberLiveTripMapViewModel()
+
+    // A tap on a stop of the tracked trip, in the list or on the map, offers to get off there.
+    // Other stops open their details, as upstream's trip page does.
+    var stopAction by remember(request.tripId) { mutableStateOf<StopAction?>(null) }
+    val onTapStop: (String) -> Unit = { stationId ->
+        val choice =
+            controller.session.value
+                ?.takeIf { it.request.tripId == request.tripId }
+                ?.let { destinationFor(stationId, it) }
+        if (choice != null) stopAction = StopAction(stationId, choice) else onOpenStop(stationId)
+    }
+
     LiveTripScreen(
         filter,
         onBack = onBack,
-        onOpenStop = onOpenStop,
+        onOpenStop = onTapStop,
         tripDetailsVM = tripDetailsVM,
         tripDetailsPageVM = tripDetailsPageVM,
         map =
             mapVM?.let { vm ->
                 { sheetPadding, alerts ->
-                    LiveTripMap(filter, sheetPadding, alerts, tripDetailsVM, vm, onOpenStop)
+                    LiveTripMap(filter, sheetPadding, alerts, tripDetailsVM, vm, onTapStop)
                 }
             },
         pill = { LiveTripPill(request.tripId, controller) },
     )
+
+    stopAction?.let { action ->
+        StopActionSheet(
+            action.choice.name,
+            onSetDestination = {
+                stopAction = null
+                controller.setDestination(action.choice.stopId, action.choice.stopSequence)
+            },
+            onOpenDetails = {
+                stopAction = null
+                onOpenStop(action.stationId)
+            },
+            onDismiss = { stopAction = null },
+        )
+    }
 }
+
+/** A tapped stop of the tracked trip, and the destination it would be. */
+private data class StopAction(val stationId: String, val choice: DestinationChoice)
 
 /**
  * This page's own trip view models. Upstream's are Koin singletons, which MainActivity's trip page

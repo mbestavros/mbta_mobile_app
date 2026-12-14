@@ -82,8 +82,9 @@ import org.koin.compose.koinInject
  * The Live Update pill. On a trip page that is not tracked, it offers to track the trip. So does
  * stop details with a trip selected that is not tracked, whether or not a vehicle is on it yet.
  * These are the only ways to start a Live Update. On the trip page of the tracked trip, and on the
- * stop details page of its boarding or destination station, it opens the destination sheet. On
- * other screens, it opens the tracked trip again.
+ * stop details page of its boarding or destination station, it opens the fork's trip page
+ * ([LiveTripLayer]), where a tap on a stop picks the destination. On other screens, it opens the
+ * tracked trip again.
  */
 @Composable
 fun LiveUpdateOverlay(
@@ -141,9 +142,6 @@ fun LiveUpdateOverlay(
         destinationStationId?.takeIf { onTrackedTripPage && it != pageTargetStationId },
     )
 
-    var sheetOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(showsPicker) { if (!showsPicker) sheetOpen = false }
-
     // Tracking another trip ends the tracked one, so ask first. Drop the question if the page no
     // longer offers that trip.
     var confirmSwitch by remember { mutableStateOf<TripDetailsPageFilter?>(null) }
@@ -180,12 +178,10 @@ fun LiveUpdateOverlay(
                     controller.track(trackFilter)
                 }
             current == null -> Unit
-            showsPicker -> {
-                sheetOpen = true
-            }
             else -> {
                 val activity = context.findMainActivity() ?: return@AnimatedLiveUpdatePill
-                returnToTrip(activity, current)
+                if (showsPicker) openTripPage(activity, current)
+                else returnToTrip(activity, current)
             }
         }
     }
@@ -199,15 +195,12 @@ fun LiveUpdateOverlay(
             onDismiss = { confirmSwitch = null },
         )
     }
-    if (sheetOpen && current != null) {
-        TrackedDestinationSheet(controller, current, onClose = { sheetOpen = false })
-    }
 }
 
 /**
- * The pill on the trip page layer ([LiveTripLayer]). The page shows the tracked trip, so the pill
- * opens the destination sheet, as on upstream's trip page of the tracked trip. It goes away if
- * tracking stops or moves to another trip.
+ * The pill on the trip page layer ([LiveTripLayer]). The page shows the tracked trip, where a tap
+ * on a stop picks the destination, so the pill opens the tracking sheet: clear the destination, or
+ * stop tracking. It goes away if tracking stops or moves to another trip.
  */
 @Composable
 internal fun LiveTripPill(
@@ -222,26 +215,26 @@ internal fun LiveTripPill(
     LaunchedEffect(tracked == null) { if (tracked == null) sheetOpen = false }
     val content = tracked?.let { current ->
         LiveUpdatePillModel.trackedRoute(current, repositoryGlobal)?.let {
-            trackedPillContent(current, it, showsPicker = true)
+            trackedPillContent(current, it, showsPicker = true, onTripPage = true)
         }
     }
     AnimatedLiveUpdatePill(content, bottomPadding = 16.dp) { if (tracked != null) sheetOpen = true }
     if (sheetOpen && tracked != null) {
-        TrackedDestinationSheet(controller, tracked, onClose = { sheetOpen = false })
+        TrackedSheet(controller, tracked, onClose = { sheetOpen = false })
     }
 }
 
 @Composable
-private fun TrackedDestinationSheet(
+private fun TrackedSheet(
     controller: LiveUpdateController,
     session: LiveUpdateSession,
     onClose: () -> Unit,
 ) {
-    DestinationSheet(
+    TrackingSheet(
         session,
         onDismiss = onClose,
-        onChoose = { choice ->
-            controller.setDestination(choice?.stopId, choice?.stopSequence)
+        onClearDestination = {
+            controller.setDestination(null, null)
             onClose()
         },
         onStop = {
@@ -270,6 +263,15 @@ private fun returnToTrip(activity: MainActivity, session: LiveUpdateSession) {
     val link = LiveUpdateDeepLink.boardingLink(session.request, global)
     activity.deepLinkStateFlow.value = link.state
     SentLinks.sent(link)
+}
+
+/**
+ * Opens the fork's trip page for the tracked trip, in any phase, to pick the destination there.
+ * Before departure, it targets the boarding stop, and Back returns to the page the rider was on.
+ */
+private fun openTripPage(activity: MainActivity, session: LiveUpdateSession) {
+    val vehicleId = LiveUpdateDeepLink.vehicleId(session.request, session.snapshot)
+    LiveTripLayer.model(activity).open(LiveTripLayer.Opened(session.request, vehicleId))
 }
 
 /**
@@ -400,6 +402,7 @@ private fun trackedPillContent(
     session: LiveUpdateSession,
     route: PillRoute,
     showsPicker: Boolean,
+    onTripPage: Boolean = false,
 ): PillContent {
     val context = LocalContext.current
     val strings = remember(context) { ContextStringLookup(context) }
@@ -414,6 +417,8 @@ private fun trackedPillContent(
             title =
                 if (destination != null) {
                     stringResource(R.string.live_update_overlay_destination, destination)
+                } else if (onTripPage) {
+                    stringResource(R.string.live_update_overlay_tap_stop)
                 } else {
                     stringResource(R.string.live_update_overlay_choose_destination)
                 },

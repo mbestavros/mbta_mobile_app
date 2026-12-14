@@ -53,6 +53,16 @@ import java.util.concurrent.ConcurrentHashMap
  * - The stop layers have a layer whose ID ends in [SELECTED_PIN_LAYER_SUFFIX] (`LiveUpdateMapPin`).
  *   `LiveUpdateMapPinTest` checks it on the real `StopLayerGenerator`, and the pin reports at
  *   runtime when it can't show.
+ * - The trip page's map shows only the trip's stops (`LiveTripStopFilter.kt`). It relies on
+ *   `HomeMapView` passing a `MapLayerManager`, on `MapViewModel` changing the stop layers only
+ *   through `addLayers` with `StopLayerGenerator.State.TripDetails`, and on `setLayers` replacing
+ *   layers only from there. [TRIP_STOP_FILTER] reports at runtime when the filter can't be set, and
+ *   the map then shows every stop. `TripStopsLayerManagerTest` runs the real `StopLayerGenerator`,
+ *   and `MirroredUpstreamTest` fingerprints `MapViewModel` and `setLayers`.
+ * - A tap on a stop row of upstream's trip list reaches the page's `openSheetRoute` with the parent
+ *   station, except on the target row (`LiveTripRoute` picks the destination from it).
+ *   `LiveTripScreenTest` checks it on the real `TripDetailsView`, and `MirroredUpstreamTest`
+ *   fingerprints `TripStopRow`'s and `TripDetailsView`'s tap handlers.
  * - The socket's parse error message starts with [PARSE_ERROR_PREFIX] (`TripTracker`).
  *   `UpstreamContractTest` checks it.
  * - [TAB_BAR_HEIGHT]. Nothing checks it. Look at the pill above the tabs after a rebase.
@@ -82,6 +92,7 @@ internal object UpstreamContract {
     const val DEEP_LINK_UNHANDLED = "deep_link_unhandled"
     const val MAP_PIN_LAYER = "map_pin_layer"
     const val MAP_PIN_NOT_SHOWN = "map_pin_not_shown"
+    const val TRIP_STOP_FILTER = "trip_stop_filter"
 
     private val reported = ConcurrentHashMap.newKeySet<String>()
 

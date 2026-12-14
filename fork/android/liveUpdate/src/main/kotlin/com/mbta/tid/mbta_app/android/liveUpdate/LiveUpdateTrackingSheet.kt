@@ -17,15 +17,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -46,38 +41,22 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.android.util.Typography
-import com.mbta.tid.mbta_app.android.util.formattedTime
 import com.mbta.tid.mbta_app.android.util.modifiers.haloContainer
 
-/** A stop after the boarding stop that the user can pick as the destination. */
-internal data class DestinationChoice(
-    val stopId: String,
-    val stopSequence: Int,
-    val name: String,
-    val time: String?,
-)
-
 /**
- * The sheet that picks the destination of the tracked trip, and stops tracking. The overlay opens
- * it from the pill.
+ * The sheet for the tracked trip: clear the destination, or stop tracking. The pill on the trip
+ * page opens it. The destination itself is picked with a tap on a stop of the trip page
+ * ([StopActionSheet]), in upstream's trip list or on its map.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DestinationSheet(
+internal fun TrackingSheet(
     session: LiveUpdateSession,
     onDismiss: () -> Unit,
-    onChoose: (DestinationChoice?) -> Unit,
+    onClearDestination: () -> Unit,
     onStop: () -> Unit,
 ) {
     val context = LocalContext.current
-    val anchor = session.anchor
-    val snapshot = session.snapshot
-    // The service republishes on every 15-second tick with the same snapshot, so this only
-    // recomputes when new data arrives.
-    val choices =
-        remember(snapshot, anchor) {
-            if (anchor != null && snapshot != null) destinationChoices(snapshot, anchor) else null
-        }
     // A binder call, so don't repeat it on every recomposition. Check again on resume: the banner
     // links to the settings screen where the user turns promotion on.
     var promoted by remember { mutableStateOf(canPostPromoted(context)) }
@@ -92,47 +71,27 @@ internal fun DestinationSheet(
         containerColor = colorResource(R.color.fill2),
         contentColor = colorResource(R.color.text),
     ) {
-        DestinationSheetContent(
+        TrackingSheetContent(
             state = session.state,
             canPostPromoted = promoted,
-            boardingStopName = anchor?.boardingStopName,
-            choices = choices,
-            selectedStopSequence = session.request.destinationStopSequence,
-            onChoose = onChoose,
+            boardingStopName = session.anchor?.boardingStopName,
+            destinationName =
+                session.state?.destinationStopName?.takeIf { session.request.hasDestination },
+            onClearDestination = onClearDestination,
             onStop = onStop,
             onOpenSettings = { openPromotedSettings(context) },
         )
     }
 }
 
-private fun destinationChoices(
-    snapshot: TrackerSnapshot,
-    anchor: TrackingAnchor,
-): List<DestinationChoice> =
-    snapshot.stopList.stops
-        .filter { it.stopSequence > anchor.boardingStopSequence }
-        .map { entry ->
-            DestinationChoice(
-                stopId = entry.stop.id,
-                stopSequence = entry.stopSequence,
-                name = entry.stop.resolveParent(snapshot.global).name,
-                time =
-                    (entry.prediction?.arrivalTime ?: entry.schedule?.arrivalTime)?.formattedTime(),
-            )
-        }
-
-/**
- * The destination sheet's content. [choices] is null while the stops load. [selectedStopSequence]
- * is null when there is no destination.
- */
+/** The tracking sheet's content. [destinationName] is null when there is no destination. */
 @Composable
-internal fun DestinationSheetContent(
+internal fun TrackingSheetContent(
     state: LiveUpdateState?,
     canPostPromoted: Boolean,
     boardingStopName: String?,
-    choices: List<DestinationChoice>?,
-    selectedStopSequence: Int?,
-    onChoose: (DestinationChoice?) -> Unit,
+    destinationName: String?,
+    onClearDestination: () -> Unit,
     onStop: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -143,64 +102,30 @@ internal fun DestinationSheetContent(
         SheetHeader(state)
 
         if (!canPostPromoted) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .haloContainer(1.dp, backgroundColor = colorResource(R.color.fill3))
-                    .clickable(role = Role.Button, onClick = onOpenSettings)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.live_update_sheet_enable),
-                    style = Typography.body,
-                    color = colorResource(R.color.error),
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    painterResource(R.drawable.fa_chevron_right),
-                    contentDescription = null,
-                    modifier = Modifier.size(12.dp),
-                    tint = colorResource(R.color.deemphasized),
-                )
-            }
+            LinkRow(
+                stringResource(R.string.live_update_sheet_enable),
+                detail = null,
+                color = colorResource(R.color.error),
+                onClick = onOpenSettings,
+            )
         }
 
-        LazyColumn(
-            Modifier.weight(1f, fill = false)
-                .fillMaxWidth()
-                .haloContainer(1.dp, backgroundColor = colorResource(R.color.fill3))
-                .selectableGroup(),
-        ) {
-            item(key = "none") {
-                StopRow(
-                    stringResource(R.string.live_update_sheet_no_destination),
-                    detail =
-                        boardingStopName?.let {
-                            stringResource(
-                                R.string.live_update_sheet_no_destination_detail,
-                                it,
-                            )
-                        },
-                    selected = selectedStopSequence == null,
-                    onClick = { onChoose(null) },
-                )
-            }
-            if (choices == null) {
-                item(key = "loading") {
-                    HorizontalDivider()
-                    LoadingRow(stringResource(R.string.live_update_sheet_loading))
-                }
-            } else {
-                items(choices, key = { it.stopSequence }) { choice ->
-                    HorizontalDivider()
-                    StopRow(
-                        choice.name,
-                        time = choice.time,
-                        selected = selectedStopSequence == choice.stopSequence,
-                        onClick = { onChoose(choice) },
-                    )
-                }
-            }
+        if (destinationName != null) {
+            LinkRow(
+                stringResource(R.string.live_update_sheet_clear_destination, destinationName),
+                detail =
+                    boardingStopName?.let {
+                        stringResource(R.string.live_update_sheet_no_destination_detail, it)
+                    },
+                color = colorResource(R.color.text),
+                onClick = onClearDestination,
+            )
+        } else {
+            Text(
+                stringResource(R.string.live_update_sheet_choose_hint),
+                style = Typography.body,
+                color = colorResource(R.color.deemphasized),
+            )
         }
 
         Button(
@@ -252,36 +177,24 @@ private fun SheetHeader(state: LiveUpdateState?) {
     }
 }
 
-/** A row that is not a choice. It is plain text to a screen reader. */
+/** A row that is a button, with a chevron. */
 @Composable
-private fun LoadingRow(text: String) {
-    Text(
-        text,
-        style = Typography.body,
-        color = colorResource(R.color.deemphasized),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-    )
-}
-
-/** One choice of the destination list. A screen reader reads it as a radio button. */
-@Composable
-private fun StopRow(
+private fun LinkRow(
     text: String,
-    detail: String? = null,
-    time: String? = null,
-    selected: Boolean,
+    detail: String?,
+    color: androidx.compose.ui.graphics.Color,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 48.dp)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .haloContainer(1.dp, backgroundColor = colorResource(R.color.fill3))
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text, style = if (selected) Typography.bodySemibold else Typography.body)
+            Text(text, style = Typography.body, color = color)
             if (detail != null) {
                 Text(
                     detail,
@@ -290,17 +203,12 @@ private fun StopRow(
                 )
             }
         }
-        if (time != null) {
-            Text(time, style = Typography.footnote, color = colorResource(R.color.deemphasized))
-        }
-        if (selected) {
-            Icon(
-                painterResource(R.drawable.fa_check),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = colorResource(R.color.key),
-            )
-        }
+        Icon(
+            painterResource(R.drawable.fa_chevron_right),
+            contentDescription = null,
+            modifier = Modifier.size(12.dp),
+            tint = colorResource(R.color.deemphasized),
+        )
     }
 }
 
