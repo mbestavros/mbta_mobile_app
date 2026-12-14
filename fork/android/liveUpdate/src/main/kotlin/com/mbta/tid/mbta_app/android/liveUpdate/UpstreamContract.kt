@@ -63,6 +63,10 @@ import java.util.concurrent.ConcurrentHashMap
  *   station, except on the target row (`LiveTripRoute` picks the destination from it).
  *   `LiveTripScreenTest` checks it on the real `TripDetailsView`, and `MirroredUpstreamTest`
  *   fingerprints `TripStopRow`'s and `TripDetailsView`'s tap handlers.
+ * - Mapbox's Compose `ViewAnnotation` disposes on its view tree owner's ON_DESTROY, and Compose's
+ *   `AndroidView` sets that owner from `LocalLifecycleOwner`. Each trip page provides its own
+ *   (`LiveTripPageLifecycle`), or every closed page's map leaks until MainActivity ends.
+ *   `LiveTripPageLifecycleTest` checks both with a real `AndroidView`.
  * - The socket's parse error message starts with [PARSE_ERROR_PREFIX] (`TripTracker`).
  *   `UpstreamContractTest` checks it.
  * - [TAB_BAR_HEIGHT]. Nothing checks it. Look at the pill above the tabs after a rebase.

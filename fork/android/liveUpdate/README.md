@@ -81,6 +81,7 @@ The feature does not change upstream. Everything is in this folder:
 | `LiveTripLayer`, `LiveTripScreen` | The fork's trip page, a `ComposeView` added over `MainActivity`'s content by `LiveUpdateOverlayInstaller` and shown while `LiveTripLayerModel.opened` is set. It reads `ACTION_OPEN` intents in `onCreate` (not when replayed from Recents) and through `addOnNewIntentListener`, and keeps the open trip in saved state. It hosts upstream's `TripDetailsView` with its own `TripDetailsViewModel` and `TripDetailsPageViewModel` in a `ViewModelStore` per trip, not the Koin singletons, so upstream's trip page keeps its own trip. A trip's store is cleared when its page leaves the composition (after the 200 ms fade out, or when another trip replaces it), unless that trip is open again. Clearing it also leaves the page's trip and vehicle channels, since upstream leaves them only when its page pauses. The page's trip and vehicle channels are on its own socket (`LiveTripConnection`), attached while the page is resumed: upstream's stop details and trip page, still resumed under the layer, join the same topics on the app's socket, and two joins of one topic on one socket close each other. `MainActivity` and `ContentView` run under it, so the app's socket, error banner backgrounding, Sentry and the Mapbox config are upstream's own. The page reads `ContentView`'s alerts view model rather than joining `alerts:v3` again, which would close `ContentView`'s join and show "Error loading data". While fully shown, the layer hides upstream's UI from accessibility services, and it keeps touches that fall between its controls. Closing it resets the error banner's route to null, so the page underneath gets its errors back. |
 | `LiveTripMap` | Upstream's `HomeMapView` with the page's own `MapViewModel`, so MainActivity's map keeps its state. It copies upstream's glue from `ContentView` and `MapAndSheetPage`: the viewport, and the trip details view model's map updates. |
 | `LiveTripStopFilter` | `TripStopsMapViewModel` wraps the page's `MapViewModel` so `HomeMapView` gets a `TripStopsLayerManager`. After each `addLayers` with `StopLayerGenerator.State.TripDetails`, it sets each stop layer's filter to upstream's generated filter and the trip's station IDs. Before the trip's stops load, it changes nothing. |
+| `LiveTripPageLifecycle` | Each trip page's own `LifecycleOwner`, provided as `LocalLifecycleOwner` around the page. It follows `MainActivity`'s and is destroyed when the page leaves, so whatever waits for ON_DESTROY (Mapbox's view annotations) lets go of the closed page. |
 | `LiveTripDestination` | `destinationFor` maps a tapped station to the trip's first visit after boarding that the vehicle hasn't reached, and `StopActionSheet` is the "Set as destination" / "View stop details" menu. `LiveTripRoute` opens it for a tap on a list row or a map pin. |
 | `LiveUpdateTrackingSheet` | The sheet behind the pill on the fork's trip page: the promoted-notification banner, "Clear destination" and "Stop tracking". |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |
@@ -156,6 +157,7 @@ what guards it. Start there when a contract breaks, and add a new contract there
 | What `MapViewModel.LayerState` (`StopSelected`, `TripSelected`, `Overview`) means on each page, read by `TripPage`, `StationPage` and the overlay. Since 2.2.3, `StopOverview` maps to `StopSelected`, and `RouteStop` to `StopSelected` or, with a trip selected, `TripSelected`. | Not checked against a real `MapViewModel`. The tests build the states by hand. Run phone steps 4, 5 and 8 after a rebase. |
 | `LiveTripStopFilter` relies on `HomeMapView` passing a `MapLayerManager`, on `MapViewModel` changing the stop layers only through `IMapLayerManager.addLayers` (with `State.TripDetails` and the trip's stops on the trip page), and on `MapLayerManager.setLayers` replacing layers only from there. If one breaks, the map shows every stop again. Nothing else breaks. | `TripStopsLayerManagerTest` runs the real `StopLayerGenerator`. `MirroredUpstreamTest` fingerprints `MapViewModel`'s trip layer state, `updateMapDisplay` and `setLayers`. At runtime, check `trip_stop_filter`. |
 | A tap on a row of upstream's trip list calls `openSheetRoute(SheetRoutes.StopOverview(parentStationId))`, except on the target row, whose tap upstream keeps. The fork picks the destination from it. | `LiveTripScreenTest` taps rows of the real `TripDetailsView`. `MirroredUpstreamTest` fingerprints `TripStopRow`'s and `TripDetailsView`'s tap handlers. |
+| Mapbox's Compose `ViewAnnotation` (upstream's vehicle markers) is a `ComposeView` with `DisposeOnViewTreeLifecycleDestroyed`, and Compose's `AndroidView` sets the map view's tree lifecycle owner from `LocalLifecycleOwner`. With MainActivity's owner, each closed page's map stayed until the activity ended (about 200 MB of native memory per close; the app crashed out of memory on 2026-12-13). The page provides its own owner (`LiveTripPageLifecycle`). If either library changes, the leak can come back. | `LiveTripPageLifecycleTest` mimics the annotation in a real `AndroidView` and checks that it outlives the page with MainActivity's owner and is disposed with the page's. Phone: open and close the page 10 times and check `dumpsys meminfo` (see "Known limitations"). |
 | `TAB_BAR_HEIGHT` (72 dp) guesses the height of upstream's bottom tab row. The pill sits above it on the map overview. | Not checked. Look at the pill above the tabs after a rebase. |
 
 A runtime check that fails logs an error, adds a `contract_violation check=<name> detail=<why>`
@@ -283,10 +285,29 @@ Test on a phone:
   nothing leaked. The Live Update's foreground service keeps the process from being killed early, so
   this matters most on phones with little RAM.
 
-  Since the page became a layer, two things cut this cost (not yet measured again): while the page
-  fully covers it, upstream's `MapView` is hidden so it stops drawing, and 30 s after the app goes
-  to the background with the page open, the layer disposes its composition, freeing its map. It
+  Since the page became a layer, two things cut this cost: while the page fully covers it,
+  upstream's `MapView` is hidden so it stops drawing, and 30 s after the app goes to the
+  background with the page open, the layer disposes its composition, freeing its map. It
   rebuilds on return, and the trip shows at once while the map reloads.
+
+  As a layer, the page first leaked its whole map on every close (Mapbox's view annotations
+  waited for MainActivity's ON_DESTROY): +210 MB native heap per open and close, 2.3 GB after
+  25 minutes, and a native out-of-memory crash on 2026-12-13. `LiveTripPageLifecycle` fixed it.
+  Measured after the fix, the same day (devOrange debug, a tracked Green Line trip, the page opened
+  with its intent and closed with Back, `dumpsys meminfo` after two forced GCs):
+  | After | Native heap | Graphics | Total PSS | Views |
+  |---|---|---|---|---|
+  | Start, page closed | 85 MB | 34 MB | 317 MB | 18 |
+  | Closes 1–5 | 179, 232, 235, 235, 235 MB | 50–62 MB | 428–497 MB | 22 |
+  | Closes 6–10 | 308, 357, 356, 362, 359 MB | 225–275 MB | 730–830 MB | 22 |
+  | Page open | 402 MB | 339 MB | 953 MB | 26 |
+
+  Memory levels off rather than climbing per close, and the heap holds at most the last closed
+  page's map (the layer's accessibility cache keeps it until the next semantics update). The
+  step at close 6 came once and didn't repeat; it is likely Mapbox's caches as the train moved.
+  To repeat it: `fork/android/liveUpdate/tools/memcycle.sh 10 > memcycle.tsv` while tracking a
+  trip. For a leak, `am dumpheap -g`, `hprof-conv`, then `tools/hprof_paths.py` counts `MapView`
+  instances and prints what holds them. History: `fork/planning/archive/trip-layer-native-oom.md`.
   After a swipe-away, the destroyed `MainActivity`'s Mapbox memory stays until the next GC, so
   `dumpsys meminfo` can read about 600 MB high just after it. Force a GC (`am dumpheap`) before
   measuring.

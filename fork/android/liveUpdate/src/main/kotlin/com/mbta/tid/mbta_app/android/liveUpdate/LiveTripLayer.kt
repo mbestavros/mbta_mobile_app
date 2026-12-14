@@ -400,13 +400,16 @@ private fun LiveTripLayerContent(
                 onDispose { model.releasePage(tripId) }
             }
             val owner = remember(tripId) { model.storeOwner(tripId) }
-            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                LiveTripRoute(
-                    current.request,
-                    current.vehicleId,
-                    onBack = ::back,
-                    onOpenStop = { leave(LiveUpdateDeepLink.stopLink(it)) },
-                )
+            // The page's own lifecycle, destroyed when it leaves: see LiveTripPageLifecycle.
+            WithPageLifecycle(tripId) {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                    LiveTripRoute(
+                        current.request,
+                        current.vehicleId,
+                        onBack = ::back,
+                        onOpenStop = { leave(LiveUpdateDeepLink.stopLink(it)) },
+                    )
+                }
             }
         }
     }
