@@ -76,10 +76,27 @@ Lessons from `liveUpdate`'s trip page (`LiveTripLayer`), which hosts upstream's 
   Being a second activity also made the notification shade wait out a 1-second timeout when the
   page was already on top. A layer gets upstream's setup for free. Put the cold start and a
   rotation in the phone checklist.
+- Upstream's UI keeps running, resumed, under a layer. Every surface the two share can collide:
+  - Channels. A hosted page must not join, on upstream's socket, a topic that upstream's own page
+    may join. Two joins of one topic on one socket close each other, and the loser goes stale
+    without an error. Give the page its own socket (`LiveTripConnection`). This bit the trip
+    page three times: `alerts:v3`, channels left joined after the page closed, and the trip and
+    vehicle topics.
+  - Singletons with a "current screen", such as the error banner's sheet route. Put them back
+    when the layer closes.
+  - Touches and accessibility. A `FrameLayout` offers touches the layer didn't consume to the
+    view below, and TalkBack reaches upstream's controls under the layer.
+  - Saved state. Compose keys a `ComposeView`'s saved state by its view id. Give every fork
+    `ComposeView` its own id.
 - Upstream's More page ignores deep links. Record every link the fork sends to `MainActivity` in
   `SentLinks`, so a link that stays pending gets the restart fallback.
 - Tests that build upstream's states by hand only check the fork's reading of them. Prefer a
   contract test that runs real upstream code.
+
+## Planning docs
+Designs, plans and reviews in progress go in `fork/planning/`. When one is done, move it to
+`fork/planning/archive/`. The archive keeps the history but may be out of date: the code and the
+feature READMEs are the current truth. Agents skip the archive unless asked.
 
 ## CI
 All three fork workflows run the same code check, `fork/android/ci/check.sh`: the fork format check,
@@ -134,8 +151,9 @@ What it gets right: when upstream changes something it uses, the fork gets compi
 failures (`MirroredUpstreamTest`, `LiveTripKoinContractTest`, `UpstreamContract.kt`), never merge
 conflicts. The 2.2.3 port of the trip page was about 15 lines and 3 fingerprint reviews.
 
-What it costs: a second Mapbox map in memory while it's open, Back that doesn't return to the fork
-page from `MainActivity`, and the More-page restart fallback (`SentLinks`). Until 2026-12 it was a
+What it costs: a second Mapbox map and a second websocket while it's open, upstream's page still
+running under it, Back that doesn't return to the fork page from `MainActivity`, and the More-page
+restart fallback (`SentLinks`). Until 2026-12 it was a
 separate activity that also copied setup from `MainActivity` and `ContentView`; the layer removed
 that copy and three `MirroredUpstreamTest` fingerprints. New upstream trip features arrive only if they're inside
 `TripDetailsView`; page-level ones need copying by hand. Those costs grow with features, not with

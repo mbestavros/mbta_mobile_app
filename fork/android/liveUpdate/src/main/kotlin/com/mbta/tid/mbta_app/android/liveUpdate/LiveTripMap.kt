@@ -30,7 +30,8 @@ import org.koin.core.scope.Scope
 /**
  * This page's own map view model. Upstream's is a Koin singleton that MainActivity's map uses. If
  * this page moved it to this trip, MainActivity's map would show this trip when the rider goes
- * back. It lives in this activity's ViewModelStore, so it stops when the activity finishes.
+ * back. It lives in the layer's ViewModelStore for the trip (see [LiveTripLayerModel.storeOwner]),
+ * so it stops when the page leaves.
  */
 @Composable
 internal fun rememberLiveTripMapViewModel(): IMapViewModel {

@@ -75,7 +75,7 @@ The feature does not change upstream. Everything is in this folder:
 | `TripPage` | Reads the map and trip details view models to find the open trip page. It uses the trip details `context`, not `following`, which turns off when you move the map. |
 | `LiveUpdateOverlayInstaller` | Adds the pill above `MainActivity`'s content |
 | `LiveUpdateDeepLink` | Opens the trip: stop details with the app's stop deep link, as an `ACTION_VIEW` intent to `MainActivity`, or the trip page with a `LiveTripLayer.ACTION_OPEN` intent to `MainActivity` |
-| `LiveTripLayer`, `LiveTripScreen` | The fork's trip page, a `ComposeView` added over `MainActivity`'s content by `LiveUpdateOverlayInstaller` and shown while `LiveTripLayerModel.opened` is set. It reads `ACTION_OPEN` intents in `onCreate` and through `addOnNewIntentListener`, and keeps the open trip in saved state. It hosts upstream's `TripDetailsView` with its own `TripDetailsViewModel` and `TripDetailsPageViewModel` in the layer's own `ViewModelStore`, not the Koin singletons, so upstream's trip page keeps its own trip. The store is cleared once the closed page has faded out (200 ms), so reopening during the fade keeps the page. Clearing it also leaves the page's trip and vehicle channels, since upstream leaves them only when its page pauses. `MainActivity` and `ContentView` run under it, so the socket, error banner backgrounding, Sentry and the Mapbox config are upstream's own. The page reads `ContentView`'s alerts view model rather than joining `alerts:v3` again, which would close `ContentView`'s join and show "Error loading data". |
+| `LiveTripLayer`, `LiveTripScreen` | The fork's trip page, a `ComposeView` added over `MainActivity`'s content by `LiveUpdateOverlayInstaller` and shown while `LiveTripLayerModel.opened` is set. It reads `ACTION_OPEN` intents in `onCreate` (not when replayed from Recents) and through `addOnNewIntentListener`, and keeps the open trip in saved state. It hosts upstream's `TripDetailsView` with its own `TripDetailsViewModel` and `TripDetailsPageViewModel` in a `ViewModelStore` per trip, not the Koin singletons, so upstream's trip page keeps its own trip. A trip's store is cleared when its page leaves the composition (after the 200 ms fade out, or when another trip replaces it), unless that trip is open again. Clearing it also leaves the page's trip and vehicle channels, since upstream leaves them only when its page pauses. The page's trip and vehicle channels are on its own socket (`LiveTripConnection`), attached while the page is resumed: upstream's stop details and trip page, still resumed under the layer, join the same topics on the app's socket, and two joins of one topic on one socket close each other. `MainActivity` and `ContentView` run under it, so the app's socket, error banner backgrounding, Sentry and the Mapbox config are upstream's own. The page reads `ContentView`'s alerts view model rather than joining `alerts:v3` again, which would close `ContentView`'s join and show "Error loading data". While fully shown, the layer hides upstream's UI from accessibility services, and it keeps touches that fall between its controls. Closing it resets the error banner's route to null, so the page underneath gets its errors back. |
 | `LiveTripMap` | Upstream's `HomeMapView` with the page's own `MapViewModel`, so MainActivity's map keeps its state. It copies upstream's glue from `ContentView` and `MapAndSheetPage`: the viewport, and the trip details view model's map updates. |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |
 | `LiveUpdateService` | A foreground service with its own websocket. The app closes its socket in the background. |
@@ -141,6 +141,9 @@ what guards it. Start there when a contract breaks, and add a new contract there
 | `LiveTripMap` connects `HomeMapView` to its view model as `ContentView` and `MapAndSheetPage` do: `setViewportManager` before the first `navChanged`, and the trip details `mapUpdates` forwarded to `selectedVehicleUpdated` and `tripStopsUpdated`. If upstream adds a call to that glue, the fork's map lacks it and still compiles. | `LiveTripMapTest` runs the real `HomeMapView` (without Mapbox) and checks the calls and their order. `MirroredUpstreamTest` fingerprints the glue in `ContentView` and `MapAndSheetPage` and fails when it changes. |
 | The trip page is a layer over `MainActivity`, so it relies on `MainActivity` being the task's `singleTop` root (a notification tap reaches the running one through `onNewIntent`), on `handleIntent` ignoring intents that are not `ACTION_VIEW` (it only clears the pending deep link), and on `ContentView` attaching the socket and loading the Mapbox config under the layer. | `LiveUpdateDeepLinkIntentTest` checks the manifest's launch mode and the intent. `LiveTripLayerTest` checks reading the intent and the saved state. Run phone step 8's cold start and a rotation. |
 | The page builds its view models with positional `get()` calls and the `coroutineDispatcherDefault` and `coroutineDispatcherIO` qualifiers. The compiler checks neither against upstream's Koin module. | `LiveTripKoinContractTest` builds them from upstream's real modules, started as `MainApplication` starts them. |
+| Upstream's `TripDetailsView` joins the trip's `predictions:trip:` and `vehicle:id:` channels on every resume, on the app's socket, and its pages stay resumed under the layer. Upstream's socket makes a new client channel for every join, so the page must not join those topics on it. | `LiveTripKoinContractTest` builds the page's view model through `LiveTripConnection` from upstream's real modules and checks that it joins on the page's socket and not the app's. `MirroredUpstreamTest` fingerprints `TripDetailsView`'s `setActive` effects. |
+| Upstream sets the error banner's route only when its navigation changes (`MapAndSheetPage`, `LaunchedEffect(currentNavEntry)`), and the banner drops errors for other routes. A null route accepts every error. Closing the layer sets null. | `UpstreamContractTest` runs the real `ErrorBannerStateRepository`. `LiveTripLayerTest` checks that leaving sets null. `MirroredUpstreamTest` fingerprints the upstream effect. |
+| The page's `activityAlerts()` gets `ContentView`'s `AlertsViewModel`: `subscribeToAlerts` uses the default key, its factory and the activity as owner. If that changes, the page quietly shows no alerts. | `LiveTripScreenTest` checks one join and the same response. `MirroredUpstreamTest` fingerprints `subscribeToAlerts`. |
 | What `MapViewModel.LayerState` (`StopSelected`, `TripSelected`, `Overview`) means on each page, read by `TripPage`, `StationPage` and the overlay. Since 2.2.3, `StopOverview` maps to `StopSelected`, and `RouteStop` to `StopSelected` or, with a trip selected, `TripSelected`. | Not checked against a real `MapViewModel`. The tests build the states by hand. Run phone steps 4, 5 and 8 after a rebase. |
 | `TAB_BAR_HEIGHT` (72 dp) guesses the height of upstream's bottom tab row. The pill sits above it on the map overview. | Not checked. Look at the pill above the tabs after a rebase. |
 
@@ -167,9 +170,14 @@ upstream code (see "Upstream contracts"). If one fails after a rebase, upstream 
 the feature relies on: fix the feature, not the test. `UpstreamSelfCheckTest` tests the runtime
 checks.
 
-`MirroredUpstreamTest` fingerprints the upstream code that the fork's trip page copies. If it fails
-after a rebase, compare each named upstream block with the fork's copy, update the copy if needed,
-then put the new fingerprint from the failure message in the test.
+`MirroredUpstreamTest` fingerprints the upstream code that the fork's trip page copies or relies on.
+If it fails after a rebase, review the fork code it names, update it if needed, then put the new
+fingerprint from the failure message in the test. A comment-only change needs only the new
+fingerprint.
+
+`fork/android/ci/check.sh` runs the same tests on the prod flavor (`testProdDebugUnitTest`), as the
+release build is prod. Staging is quicker to iterate on and runs the same fork code: the fork has
+no flavor-specific sources.
 
 Test on a phone:
 1. Follow a trip. Check that no Live Update starts and that "Track this trip" shows. Tap it.
@@ -203,6 +211,15 @@ Test on a phone:
      the trip.
    - Back in the app, open upstream's trip page for a different trip. Check that it shows that
      trip, not the tracked one.
+   - Both pages on one trip: while waiting, tap the notification (stop details with the trip
+     selected). After departure, tap "Return to trip tracking". Lock and unlock the phone three
+     times. Check that the page's times keep updating, and after Back, that stop details shows
+     live times too. On a debug build, watch `ChannelDebugView` on both, and check
+     `adb logcat -d -t 300 --pid=$(adb shell pidof -s com.mbta.tid.mbta_app.devOrange) *:W | grep -i -E "outdated|phx_close"`
+     shows nothing new.
+   - With "Hide maps" on, tap the gaps between rows and the header's margins. Check that nothing
+     under the page reacts. With TalkBack on, check that opening the page announces "Tracked
+     trip", and that swiping through it never reaches a control of the app underneath.
    - From the More page, open the page with the pill and tap a stop. Check that stop details
      opens (the app restarts its screen first).
    - Cold start: swipe the app away in Recents, then tap the notification. Check that the page
@@ -211,6 +228,8 @@ Test on a phone:
      off and check that its retry works. Check that Back opens stop details at the boarding
      station, and that the pill there shows "Return to trip tracking". Repeat with "Hide maps"
      on: the list fills the screen and no map flashes first.
+   - Recents: after that cold start, Back twice to close the app. Open it again from Recents.
+     Check that the app's own start screen shows, not the trip page.
 9. Open the tracked trip from the boarding station with a destination. Check that the map pins
    both stations. Pan and zoom the map. Switch dark mode. Check that the destination pin stays.
 10. Tap "Stop". Check that the notification goes away.
@@ -219,10 +238,16 @@ Test on a phone:
 - The Live Update does not show service alerts. The trip page still shows them.
 - The Live Update strings are in English only.
 - Back or a tapped stop closes the fork's trip page. Back from `MainActivity` does not return to it.
-- The trip page takes Back at the system's overlay priority, ahead of upstream's home-sheet handler,
-  which closes the app. That needs predictive back, on by default from Android 16 at targetSdk 36.
-  On Android 13–15 and older, it relies on being the last handler added, and after the app was
-  closed, Back on the trip page opened from the notification may close the app.
+- The fork targets current Android versions (16 and later). Two known issues on older ones are
+  left as they are:
+  - The trip page takes Back at the system's overlay priority, ahead of upstream's home-sheet
+    handler, which closes the app. That needs predictive back, on by default from Android 16 at
+    targetSdk 36. On Android 13–15 and older, it relies on being the last handler added, and after
+    the app was closed, Back on the trip page opened from the notification may close the app.
+  - On Android 13 and older, a cold start may create `MainActivity` before the initializer's
+    posted task registers `LiveUpdateOverlayInstaller`. Then neither the trip page nor the pill
+    shows until the activity is recreated. Android 14 starts the activity only after
+    `Application.onCreate` has finished.
 - The fork's trip page has its own map, so a second Mapbox map is in memory while it is open over
   `MainActivity`'s map. It loads the rail shapes again (the repository caches them).
   Measured 2026-12-13, when the page was still its own activity (devOrange debug build, Pixel with
@@ -243,12 +268,19 @@ Test on a phone:
   After a swipe-away, the destroyed `MainActivity`'s Mapbox memory stays until the next GC, so
   `dumpsys meminfo` can read about 600 MB high just after it. Force a GC (`am dumpheap`) before
   measuring.
-- JavaPhoenixClient 1.3.1 updates the socket's channel list without a lock. When two channels
-  join or leave at once on different threads, as the trip page's trip and vehicle channels do,
-  an update can be lost, and a join's reply is then dropped as "outdated" and retried until the
-  page is reopened. Seen once on 2026-12-13 after a swipe-away; not reproduced since. Upstream's
-  trip page has the same exposure.
-- The error banner view model is upstream's singleton. Its sheet route is set by whichever
-  screen resumed last, so a banner can lag one screen change behind.
+- A join reply "dropped as outdated" was seen once on 2026-12-13 after a swipe-away. It was first
+  put down to JavaPhoenixClient 1.3.1 updating the socket's channel list without a lock. It also
+  fits the trip page and upstream's stop details joining the same trip topics on one socket, which
+  makes each channel log the other's reply as outdated. The page has had its own socket since; if
+  it shows again, check that first.
+- The error banner view model is upstream's singleton. The trip page sets its route on resume, and
+  closing the page sets it to null, which also clears the current data errors, as any route change
+  in upstream does. They come back on the next failure.
+- While the trip page is open, upstream's page under it stays resumed: its polling, location and
+  channels keep running, and there is a second websocket, the page's own. The pill overlay leaves
+  the composition, so its permission request and its pending-link check pause; the check runs
+  again when the page closes.
+- Tracking that ends while the trip page is open leaves the page up, on the trip it was opened
+  for, without the pill.
 - A tapped stop on the fork's trip page, opened from the More page, restarts `MainActivity`'s
   screen to open stop details (see "Upstream contracts").

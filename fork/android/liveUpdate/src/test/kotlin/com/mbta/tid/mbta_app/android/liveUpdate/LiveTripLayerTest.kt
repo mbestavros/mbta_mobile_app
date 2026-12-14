@@ -2,11 +2,18 @@ package com.mbta.tid.mbta_app.android.liveUpdate
 
 import android.app.Application
 import android.content.Intent
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.mbta.tid.mbta_app.routes.DeepLinkState
+import com.mbta.tid.mbta_app.routes.SheetRoutes
+import com.mbta.tid.mbta_app.viewModel.IErrorBannerViewModel
+import com.mbta.tid.mbta_app.viewModel.MockErrorBannerViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,24 +110,30 @@ class LiveTripLayerTest {
         assertEquals(opened.copy(vehicleId = "v2", coldStart = true), model.opened.value)
     }
 
+    private val tripId = f.request.tripId
+    private val other = LiveTripLayer.Opened(f.request.copy(tripId = "other"), null)
+
     @Test
-    fun `the page's view models stay for the same trip, and go when the closed layer has faded out or changes trip`() {
+    fun `the page's view models stay for the same trip, and go when its page leaves`() {
         val model = LiveTripLayerModel(SavedStateHandle())
         model.open(opened)
-        val first = probe(model)
+        val first = probe(model, tripId)
 
         model.open(opened.copy(vehicleId = "v2"))
-        assertSame(first, probe(model))
+        assertSame(first, probe(model, tripId))
 
-        model.open(LiveTripLayer.Opened(f.request.copy(tripId = "other"), null))
-        assertTrue(first.cleared)
-        val second = probe(model)
+        // Another trip: the old page is still composed until its key leaves.
+        model.open(other)
+        assertFalse(first.cleared)
+        val second = probe(model, "other")
         assertNotSame(first, second)
+        model.releasePage(tripId)
+        assertTrue(first.cleared)
 
         // The page still shows while the layer fades out.
         model.close()
         assertFalse(second.cleared)
-        model.releasePage()
+        model.releasePage("other")
         assertTrue(second.cleared)
     }
 
@@ -128,14 +141,145 @@ class LiveTripLayerTest {
     fun `reopened while fading out, the page keeps its view models`() {
         val model = LiveTripLayerModel(SavedStateHandle())
         model.open(opened)
-        val first = probe(model)
+        val first = probe(model, tripId)
 
         model.close()
         model.open(opened)
         // A fade out cut short by a reopen must not clear the reopened page.
-        model.releasePage()
+        model.releasePage(tripId)
         assertFalse(first.cleared)
-        assertSame(first, probe(model))
+        assertSame(first, probe(model, tripId))
+    }
+
+    @Test
+    fun `a different trip opened while fading out gets new view models`() {
+        val model = LiveTripLayerModel(SavedStateHandle())
+        model.open(opened)
+        val first = probe(model, tripId)
+
+        model.close()
+        model.open(other)
+        val second = probe(model, "other")
+
+        assertNotSame(first, second)
+        model.releasePage(tripId)
+        assertTrue(first.cleared)
+        assertFalse(second.cleared)
+    }
+
+    @Test
+    fun `the open page keeps its view models when its composition is released`() {
+        val model = LiveTripLayerModel(SavedStateHandle())
+        model.open(opened)
+        val first = probe(model, tripId)
+
+        // The 30 s background release disposes the page while the layer stays open.
+        model.releasePage(tripId)
+
+        assertFalse(first.cleared)
+        assertSame(first, probe(model, tripId))
+    }
+
+    @Test
+    fun `a shown page clears the view models of a page that left while released`() {
+        val model = LiveTripLayerModel(SavedStateHandle())
+        model.open(opened)
+        val first = probe(model, tripId)
+        model.releasePage(tripId) // Released in the background, with the trip still open.
+        model.open(other) // A notification tap for another trip, still in the background.
+
+        model.pageShown("other")
+
+        assertTrue(first.cleared)
+    }
+
+    @Test
+    fun `the intent that started MainActivity opens the layer, unless replayed from Recents`() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val intent = LiveTripLayer.intent(context, f.request, "v1")
+
+        assertEquals(opened.copy(coldStart = true), LiveTripLayer.startIntent(intent))
+        // Recents relaunches with the task's first intent: a notification tap from hours ago.
+        val replayed = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        assertNull(LiveTripLayer.startIntent(replayed))
+        assertNull(LiveTripLayer.startIntent(Intent(Intent.ACTION_MAIN)))
+        assertNull(LiveTripLayer.startIntent(null))
+    }
+
+    private class Banner : IErrorBannerViewModel by MockErrorBannerViewModel() {
+        val sheetRoutes = mutableListOf<SheetRoutes?>()
+        val loadingWhenStale = mutableListOf<Boolean>()
+
+        override fun setSheetRoute(sheetRoute: SheetRoutes?) {
+            sheetRoutes += sheetRoute
+        }
+
+        override fun setIsLoadingWhenPredictionsStale(isLoading: Boolean) {
+            loadingWhenStale += isLoading
+        }
+    }
+
+    @Test
+    fun `leaving gives the error banner back to the page underneath`() {
+        for (link in listOf(null, LiveUpdateDeepLink.stopLink("place-harsq"))) {
+            val model = LiveTripLayerModel(SavedStateHandle())
+            model.open(opened)
+            val banner = Banner()
+            val deepLink = MutableStateFlow<DeepLinkState?>(null)
+
+            LiveTripLayer.leave(model, banner, deepLink, link)
+
+            assertNull(model.opened.value)
+            assertEquals(listOf<SheetRoutes?>(null), banner.sheetRoutes)
+            assertEquals(listOf(false), banner.loadingWhenStale)
+            assertEquals(link?.state, deepLink.value)
+            SentLinks.pending.value?.let(SentLinks::checked)
+        }
+    }
+
+    @Test
+    fun `the layer keeps touches it doesn't use from the UI under it`() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        var below = 0
+        val content = FrameLayout(context)
+        content.addView(
+            View(context).apply {
+                setOnTouchListener { _, _ ->
+                    below++
+                    true
+                }
+            },
+        )
+        // A layer whose content consumes nothing, like a gap between the page's rows.
+        val layer = FrameLayout(context).apply { LiveTripLayer.keepTouches(this) }
+        content.addView(layer)
+        content.layout(0, 0, 100, 100)
+        content.getChildAt(0).layout(0, 0, 100, 100)
+        layer.layout(0, 0, 100, 100)
+
+        val down = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 50f, 50f, 0)
+        assertTrue(content.dispatchTouchEvent(down))
+
+        assertEquals(0, below)
+        // A layer that is gone lets touches through.
+        layer.visibility = View.GONE
+        content.dispatchTouchEvent(down)
+        assertEquals(1, below)
+    }
+
+    @Test
+    fun `the layer hides the UI under it from accessibility services, then restores it`() {
+        val upstream = View(org.robolectric.RuntimeEnvironment.getApplication())
+        upstream.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+
+        val restore = LiveTripLayer.hideFromAccessibility(upstream)
+        assertEquals(
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
+            upstream.importantForAccessibility,
+        )
+
+        restore()
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_YES, upstream.importantForAccessibility)
     }
 
     @Test
@@ -161,9 +305,9 @@ class LiveTripLayerTest {
         }
     }
 
-    private fun probe(model: LiveTripLayerModel): Probe =
+    private fun probe(model: LiveTripLayerModel, tripId: String): Probe =
         ViewModelProvider.create(
-                model.storeOwner.viewModelStore,
+                model.storeOwner(tripId).viewModelStore,
                 object : ViewModelProvider.Factory {
                     @Suppress("UNCHECKED_CAST")
                     override fun <T : ViewModel> create(

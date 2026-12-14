@@ -291,9 +291,18 @@ Do these steps in order. Each step has a check. Stop if a check fails.
    git log --oneline --no-merges $OLD..$NEW
    ```
    The canary issue (see [fork/README.md](../../README.md)) usually already shows what breaks.
+   The canary rebases onto upstream `main`, and this guide onto release tags. A canary failure
+   caused by a commit that isn't in `$NEW` can be ignored for this release.
 
 ### 3. Squash and rebase
-1. Keep the detailed history of this cycle, then squash it into one commit:
+1. Keep the detailed history of this cycle, then squash it into one commit. The soft reset is
+   only right if `main` descends from `$OLD` without merge commits, so check that first:
+   ```
+   git merge-base --is-ancestor $OLD main && test -z "$(git rev-list --merges $OLD..main)" \
+     && echo OK
+   ```
+   Check: it prints `OK`. If not, rebase `main` onto `$OLD` first. Merge fork branches into
+   `main` with a fast-forward or a rebase, not a merge commit.
    ```
    git branch archive/fork-history-$OLD main
    git reset --soft $OLD

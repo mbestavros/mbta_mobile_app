@@ -1,5 +1,6 @@
 package com.mbta.tid.mbta_app.android.liveUpdate
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,8 +40,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.mbta.tid.mbta_app.android.MainActivity
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
+import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.model.response.GlobalResponse
 import com.mbta.tid.mbta_app.repositories.IGlobalRepository
+import com.mbta.tid.mbta_app.routes.DeepLinkState
+import com.mbta.tid.mbta_app.viewModel.IErrorBannerViewModel
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -113,9 +118,19 @@ internal object LiveTripLayer {
     fun attach(activity: MainActivity, savedInstanceState: Bundle?) {
         val model = model(activity)
         if (savedInstanceState == null) {
-            read(activity.intent)?.let { model.open(it.copy(coldStart = true)) }
+            startIntent(activity.intent)?.let(model::open)
         }
         activity.addOnNewIntentListener { intent -> read(intent)?.let(model::open) }
+    }
+
+    /**
+     * What the intent that started MainActivity opens, if anything. A launch from Recents replays
+     * the task's first intent, which may be a notification tap from hours ago, so it opens nothing.
+     */
+    internal fun startIntent(intent: Intent?): Opened? {
+        if (intent == null) return null
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        return read(intent)?.copy(coldStart = true)
     }
 
     /** How long the app is in the background before the open layer gives back its memory. */
@@ -133,8 +148,16 @@ internal object LiveTripLayer {
         val model = model(activity)
         val view =
             ComposeView(activity).apply {
+                // Compose's saveable state is keyed by the view's id. Without one, the layer
+                // shares upstream's key and its state is never saved.
+                id = R.id.live_trip_layer
                 setViewCompositionStrategy(
                     ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
+                )
+                keepTouches(this)
+                ViewCompat.setAccessibilityPaneTitle(
+                    this,
+                    activity.getString(R.string.live_trip_layer_title),
                 )
                 // The ComposeView itself: LocalView inside is its child AndroidComposeView.
                 val layerView = this
@@ -172,15 +195,36 @@ internal object LiveTripLayer {
     }
 
     /**
+     * The layer's ComposeView sits over upstream's in a FrameLayout, which offers a touch that
+     * nothing in the layer consumed to the view below. Keep them: with Hide maps on, the gaps
+     * between the page's rows would reach upstream's hidden page. The listener runs only for
+     * touches no child took, and the layer is gone while no trip is open, so then touches reach
+     * upstream's UI. Unlike `isClickable`, it adds no click action for accessibility services.
+     */
+    @SuppressLint("ClickableViewAccessibility") // It swallows touches; there is no click.
+    internal fun keepTouches(layer: View) = layer.setOnTouchListener { _, _ -> true }
+
+    /** Upstream's UI: the content view's first child, under the layer. */
+    internal fun upstreamView(activity: MainActivity): View? =
+        activity.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)
+
+    /**
      * Upstream's map, under the layer. The layer covers it, so it hides it while fully shown: an
      * invisible MapView releases its surface and stops drawing. It searches only upstream's
-     * ComposeView, the content view's first child, not the layer's own map.
+     * ComposeView, not the layer's own map.
      */
     internal fun upstreamMapView(activity: MainActivity): View? =
-        activity
-            .findViewById<ViewGroup>(android.R.id.content)
-            ?.getChildAt(0)
-            ?.let(LiveUpdateMapPin::findMapView)
+        upstreamView(activity)?.let(LiveUpdateMapPin::findMapView)
+
+    /**
+     * Hides [upstream] from accessibility services while the layer covers it, so TalkBack can't
+     * reach controls a sighted rider can't see. Returns how to restore it.
+     */
+    internal fun hideFromAccessibility(upstream: View): () -> Unit {
+        val before = upstream.importantForAccessibility
+        upstream.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        return { upstream.importantForAccessibility = before }
+    }
 
     /**
      * Where Back goes: null to show MainActivity as the rider left it. After a cold start there was
@@ -194,27 +238,51 @@ internal object LiveTripLayer {
         }
 
     internal fun save(opened: Opened): Intent = write(Intent(), opened)
+
+    /** Closes the layer, then opens [link] in MainActivity ([deepLink]), under the layer. */
+    internal fun leave(
+        model: LiveTripLayerModel,
+        errorBanner: IErrorBannerViewModel,
+        deepLink: MutableStateFlow<DeepLinkState?>,
+        link: LiveUpdateDeepLink.Link?,
+    ) {
+        model.close()
+        // The page set the error banner's route to its trip. Upstream sets it only when its own
+        // navigation changes, so without a link it would keep the trip, and drop the errors of
+        // the page underneath. Null is upstream's state at start: every error shows. Like any
+        // route change in upstream, it also clears the current data errors. A link's page sets
+        // its own route after this.
+        errorBanner.setSheetRoute(null)
+        errorBanner.setIsLoadingWhenPredictionsStale(false)
+        if (link != null) {
+            deepLink.value = link.state
+            SentLinks.sent(link)
+        }
+    }
 }
 
 /**
  * Which trip the layer shows, for one MainActivity. It survives rotation and, through the saved
- * state, process death. The trip page's own view models live in [storeOwner], which is cleared when
- * the layer closes or opens another trip.
+ * state, process death. Each trip's page has its own view models, in [storeOwner] for that trip.
+ * They are cleared when that trip's page leaves the composition, unless it is open again: see
+ * [releasePage].
  */
 internal class LiveTripLayerModel(private val saved: SavedStateHandle) : ViewModel() {
     private val _opened = MutableStateFlow(saved.get<Intent>(KEY)?.let(LiveTripLayer::read))
     val opened: StateFlow<LiveTripLayer.Opened?> = _opened.asStateFlow()
 
-    private var store = ViewModelStore()
-    val storeOwner =
-        object : ViewModelStoreOwner {
-            override val viewModelStore: ViewModelStore
-                get() = store
+    private val stores = mutableMapOf<String, ViewModelStore>()
+
+    /** The page view models of [tripId]. */
+    fun storeOwner(tripId: String): ViewModelStoreOwner {
+        val store = stores.getOrPut(tripId) { ViewModelStore() }
+        return object : ViewModelStoreOwner {
+            override val viewModelStore = store
         }
+    }
 
     fun open(opened: LiveTripLayer.Opened) {
         val current = _opened.value
-        if (current != null && current.request.tripId != opened.request.tripId) resetStore()
         // A tap on the notification while the layer is open keeps how it was opened.
         val next = if (current != null) opened.copy(coldStart = current.coldStart) else opened
         _opened.value = next
@@ -227,18 +295,25 @@ internal class LiveTripLayerModel(private val saved: SavedStateHandle) : ViewMod
         saved.remove<Intent>(KEY)
     }
 
-    /** Clears the page's view models once a closed layer has faded out. */
-    fun releasePage() {
-        if (_opened.value == null) resetStore()
+    /**
+     * The page of [tripId] left the composition: it faded out, another trip replaced it, or the
+     * composition was released or recreated. Clears its view models, unless that trip is open.
+     */
+    fun releasePage(tripId: String) {
+        if (_opened.value?.request?.tripId != tripId) stores.remove(tripId)?.clear()
     }
 
-    private fun resetStore() {
-        store.clear()
-        store = ViewModelStore()
+    /**
+     * The page of [tripId] is shown. Clears the view models of every other trip: a page that left
+     * while the composition was released (in the background) never got its [releasePage].
+     */
+    fun pageShown(tripId: String) {
+        stores.keys.filter { it != tripId }.forEach { stores.remove(it)?.clear() }
     }
 
     override fun onCleared() {
-        store.clear()
+        stores.values.forEach { it.clear() }
+        stores.clear()
     }
 
     private companion object {
@@ -252,6 +327,7 @@ private fun LiveTripLayerContent(
     model: LiveTripLayerModel,
     layerView: View,
     globalRepository: IGlobalRepository = koinInject(),
+    errorBannerViewModel: IErrorBannerViewModel = koinInject(),
 ) {
     val opened by model.opened.collectAsState()
     // The trip last shown, kept while the closed layer fades out.
@@ -264,14 +340,8 @@ private fun LiveTripLayerContent(
     val inUse = visibility.currentState || visibility.targetState
     SideEffect { layerView.isVisible = inUse }
 
-    /** Closes the layer, then opens [link] in MainActivity, under the layer. */
-    fun leave(link: LiveUpdateDeepLink.Link?) {
-        model.close()
-        if (link != null) {
-            activity.deepLinkStateFlow.value = link.state
-            SentLinks.sent(link)
-        }
-    }
+    fun leave(link: LiveUpdateDeepLink.Link?) =
+        LiveTripLayer.leave(model, errorBannerViewModel, activity.deepLinkStateFlow, link)
     fun back() {
         val current = model.opened.value ?: return
         leave(LiveTripLayer.backLink(current, globalRepository.state.value))
@@ -298,14 +368,19 @@ private fun LiveTripLayerContent(
         }
     }
 
-    // Fully shown, the layer covers upstream's map: stop it drawing. It shows again as soon as the
-    // layer starts to fade out.
+    // Fully shown, the layer covers upstream's UI: stop its map drawing, and hide it from
+    // accessibility services. Both come back as soon as the layer starts to fade out.
     if (visibility.isIdle && visibility.currentState) {
         DisposableEffect(activity) {
             val map = LiveTripLayer.upstreamMapView(activity)
             val before = map?.visibility
             map?.visibility = View.INVISIBLE
-            onDispose { if (map != null && before != null) map.visibility = before }
+            val restoreAccessibility =
+                LiveTripLayer.upstreamView(activity)?.let(LiveTripLayer::hideFromAccessibility)
+            onDispose {
+                if (map != null && before != null) map.visibility = before
+                restoreAccessibility?.invoke()
+            }
         }
     }
 
@@ -315,11 +390,17 @@ private fun LiveTripLayerContent(
         exit = fadeOut(tween(FADE_MILLIS)),
     ) {
         val current = shown ?: return@AnimatedVisibility
-        // Leaves the composition once the fade out ends; only then are the view models cleared.
-        DisposableEffect(Unit) { onDispose { model.releasePage() } }
-        CompositionLocalProvider(LocalViewModelStoreOwner provides model.storeOwner) {
-            // Another trip gets a new page, with new view models.
-            key(current.request.tripId) {
+        val tripId = current.request.tripId
+        // Another trip gets a new page, with its own view models. A page leaves the composition
+        // once the fade out ends or another trip replaces it; only then are its view models
+        // cleared, so the page never shows without them.
+        key(tripId) {
+            DisposableEffect(tripId) {
+                model.pageShown(tripId)
+                onDispose { model.releasePage(tripId) }
+            }
+            val owner = remember(tripId) { model.storeOwner(tripId) }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                 LiveTripRoute(
                     current.request,
                     current.vehicleId,

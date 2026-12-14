@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.mbta.tid.mbta_app.android.MainActivity
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
+import com.mbta.tid.mbta_app.android.R
 
 /**
  * Adds the Live Update overlay and the trip page layer ([LiveTripLayer]) to MainActivity without
@@ -43,6 +44,8 @@ object LiveUpdateOverlayInstaller : Application.ActivityLifecycleCallbacks {
         val overlay =
             ComposeView(activity).apply {
                 tag = overlayTag
+                // Its own saved state key: see LiveTripLayer.view.
+                id = R.id.live_update_overlay
                 setViewCompositionStrategy(
                     ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
                 )

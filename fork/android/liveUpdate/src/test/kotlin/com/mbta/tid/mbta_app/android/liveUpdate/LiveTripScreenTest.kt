@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -79,6 +82,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -90,6 +94,7 @@ import org.junit.runner.RunWith
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.core.qualifier.named
+import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -129,13 +134,9 @@ class LiveTripScreenTest {
                     single<Analytics> { MockAnalytics() }
                     single<Clock> { Clock.System }
                     single<ISentryRepository> { MockSentryRepository() }
-                    factory<ITripPredictionsRepository> {
-                        MockTripPredictionsRepository(onDisconnect = { disconnects += "trip" })
-                    }
+                    // No trip predictions or vehicle repositories: the page's come from its
+                    // own connection.
                     factory<ITripRepository> { MockTripRepository() }
-                    factory<IVehicleRepository> {
-                        MockVehicleRepository(onDisconnect = { disconnects += "vehicle" })
-                    }
                     single(named("coroutineDispatcherIO")) { Dispatchers.Unconfined }
                     single<ITripDetailsViewModel> { sharedTripDetailsVM }
                     single<ITripDetailsPageViewModel> { sharedTripDetailsPageVM }
@@ -145,6 +146,29 @@ class LiveTripScreenTest {
     }
 
     @After fun tearDownKoin() = stopKoin()
+
+    private val pageSocket = RecordingPhoenixSocket()
+
+    /** The page's own connection, with mock repositories on [pageSocket]. */
+    private fun connection() =
+        LiveTripConnection(
+            pageSocket,
+            koinApplication {
+                modules(
+                    module {
+                        factory<ITripPredictionsRepository> {
+                            MockTripPredictionsRepository(
+                                onDisconnect = { disconnects += "trip" },
+                            )
+                        }
+                        factory<IVehicleRepository> {
+                            MockVehicleRepository(onDisconnect = { disconnects += "vehicle" })
+                        }
+                    },
+                )
+            }
+                .koin,
+        )
 
     private class Calls {
         val contexts = mutableListOf<TripDetailsViewModel.Context>()
@@ -307,6 +331,7 @@ class LiveTripScreenTest {
                     onBack = {},
                     onOpenStop = {},
                     controller = controller,
+                    connection = connection(),
                     viewModels = tripDetailsVM to pageVM,
                 )
             }
@@ -405,9 +430,37 @@ class LiveTripScreenTest {
     }
 
     @Test
+    fun `the page's own socket is attached while the page is shown`() {
+        var shown by mutableStateOf(true)
+        val connection = connection()
+        compose.setContent {
+            if (shown) {
+                MyApplicationTheme {
+                    LiveTripRoute(
+                        f.request,
+                        vehicleId = "v1",
+                        onBack = {},
+                        onOpenStop = {},
+                        controller = LiveUpdateController(RuntimeEnvironment.getApplication()),
+                        connection = connection,
+                        viewModels = MockTripDetailsViewModel() to MockTripDetailsPageViewModel(),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertTrue(pageSocket.attached)
+
+        shown = false
+        compose.waitForIdle()
+
+        assertFalse(pageSocket.attached)
+    }
+
+    @Test
     fun `the page's view models are not upstream's singletons`() {
         var created: Pair<ITripDetailsViewModel, ITripDetailsPageViewModel>? = null
-        compose.setContent { created = rememberLiveTripViewModels() }
+        compose.setContent { created = rememberLiveTripViewModels(connection()) }
         compose.waitForIdle()
 
         val (tripDetailsVM, pageVM) = checkNotNull(created)
@@ -428,7 +481,7 @@ class LiveTripScreenTest {
             }
         compose.setContent {
             CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                rememberLiveTripViewModels()
+                rememberLiveTripViewModels(connection())
             }
         }
         compose.waitForIdle()

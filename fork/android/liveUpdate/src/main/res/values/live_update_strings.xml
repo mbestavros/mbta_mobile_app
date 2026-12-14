@@ -89,4 +89,7 @@
     <string name="live_update_switch_text_unknown">Only one trip can be tracked at a time.</string>
     <string name="live_update_switch_confirm">Track this trip</string>
     <string name="live_update_switch_keep">Keep current trip</string>
+
+    <!-- Read by screen readers when the fork's trip page opens over the app. -->
+    <string name="live_trip_layer_title">Tracked trip</string>
 </resources>

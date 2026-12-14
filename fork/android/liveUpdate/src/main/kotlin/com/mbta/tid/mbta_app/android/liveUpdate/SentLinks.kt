@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * The pill and the trip page layer ([LiveTripLayer]) send links from inside MainActivity. Both go
  * through here, so one check covers both.
+ *
+ * MainActivity clears its pending deep link for any intent that isn't `ACTION_VIEW`, the trip
+ * page's notification tap included. A link pending then is dropped, and the check counts it as
+ * handled. That is rare and harmless: the rider has just asked for the trip page instead.
  */
 internal object SentLinks {
     private val _pending = MutableStateFlow<LiveUpdateDeepLink.Link?>(null)

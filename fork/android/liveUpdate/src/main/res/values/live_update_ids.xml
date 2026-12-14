@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ids of the fork's views over MainActivity's content. Compose keys a view's saved state by its
+     id, so each ComposeView needs its own. -->
+<resources>
+    <item name="live_trip_layer" type="id" />
+    <item name="live_update_overlay" type="id" />
+</resources>

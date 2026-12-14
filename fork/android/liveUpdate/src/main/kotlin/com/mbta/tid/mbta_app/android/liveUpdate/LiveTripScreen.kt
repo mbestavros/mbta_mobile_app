@@ -65,8 +65,6 @@ import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.response.AlertsStreamDataResponse
 import com.mbta.tid.mbta_app.repositories.ErrorKey
 import com.mbta.tid.mbta_app.repositories.IGlobalRepository
-import com.mbta.tid.mbta_app.repositories.ITripPredictionsRepository
-import com.mbta.tid.mbta_app.repositories.IVehicleRepository
 import com.mbta.tid.mbta_app.repositories.Settings
 import com.mbta.tid.mbta_app.routes.SheetRoutes
 import com.mbta.tid.mbta_app.usecases.AlertsUsecase
@@ -96,9 +94,16 @@ internal fun LiveTripRoute(
     onOpenStop: (String) -> Unit,
     controller: LiveUpdateController = koinInject(),
     globalRepository: IGlobalRepository = koinInject(),
+    connection: LiveTripConnection = rememberLiveTripConnection(),
     viewModels: Pair<ITripDetailsViewModel, ITripDetailsPageViewModel> =
-        rememberLiveTripViewModels(),
+        rememberLiveTripViewModels(connection),
 ) {
+    // The page's own socket, attached while the page is resumed, as ContentView does for the app's.
+    LifecycleResumeEffect(connection) {
+        connection.socket.attach()
+        onPauseOrDispose { connection.socket.detach() }
+    }
+
     // The service publishes a session on every prediction. Read only what the page uses, so the
     // page recomposes when the trip's request or vehicle changes, not on every prediction.
     val session = controller.session.collectAsState()
@@ -159,29 +164,34 @@ internal fun LiveTripRoute(
  * the layer closes.
  */
 @Composable
-internal fun rememberLiveTripViewModels(): Pair<ITripDetailsViewModel, ITripDetailsPageViewModel> {
+internal fun rememberLiveTripViewModels(
+    connection: LiveTripConnection,
+): Pair<ITripDetailsViewModel, ITripDetailsPageViewModel> {
     // The scope koinInject uses.
     val koin = currentKoinScope()
     val tripDetailsVM =
-        viewModel(key = "liveTrip.tripDetails") { koin.newLiveTripDetailsViewModel() }
+        viewModel(key = "liveTrip.tripDetails") { koin.newLiveTripDetailsViewModel(connection) }
     val tripDetailsPageVM =
         viewModel(key = "liveTrip.tripDetailsPage") { TripDetailsPageViewModel(tripDetailsVM) }
     return tripDetailsVM to tripDetailsPageVM
 }
 
 /**
- * A trip details view model with the dependencies upstream's Koin module gives its singleton. The
- * qualifier is checked against upstream's real module by `LiveTripKoinContractTest`.
+ * A trip details view model with the dependencies upstream's Koin module gives its singleton,
+ * except the trip predictions and vehicle repositories: those are on the page's own socket
+ * ([connection]), so the page never joins a topic that upstream's page joins on the app's socket.
+ * The qualifier is checked against upstream's real module by `LiveTripKoinContractTest`.
  *
  * Clearing it leaves its channels. Upstream's view model leaves them only when it handles
  * `setActive(false)`, and its singleton is never cleared. This one is cleared when the layer closes
  * or the activity is destroyed (the app swiped away while the Live Update's service keeps the
- * process), often before it has handled that event. Its channels then stay joined on upstream's
- * socket, and a reopened page's join of the same topic times out, so the page never loads.
+ * process), often before it has handled that event.
  */
-internal fun Scope.newLiveTripDetailsViewModel(): TripDetailsViewModel {
-    val tripPredictions: ITripPredictionsRepository = get()
-    val vehicle: IVehicleRepository = get()
+internal fun Scope.newLiveTripDetailsViewModel(
+    connection: LiveTripConnection,
+): TripDetailsViewModel {
+    val tripPredictions = connection.newTripPredictionsRepository()
+    val vehicle = connection.newVehicleRepository()
     return TripDetailsViewModel(
             get(),
             get(),

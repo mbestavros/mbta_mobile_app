@@ -31,11 +31,17 @@ import java.util.concurrent.ConcurrentHashMap
  * - The fork's trip page (`LiveTripScreen.kt`) rebuilds upstream's `TripDetailsPage` around
  *   upstream's `TripDetailsView`. It relies on `TripDetailsView` using the view model it is given,
  *   and on the error banner showing errors only for the sheet route set with `setSheetRoute`.
- *   `LiveTripScreenTest` and `TripDetailsViewContractTest` check the first. The second is not
- *   checked: a page that never shows errors is the sign.
+ *   `LiveTripScreenTest` and `TripDetailsViewContractTest` check the first. `UpstreamContractTest`
+ *   checks the second on the real `ErrorBannerStateRepository`, and that a null route (set when the
+ *   layer closes, `LiveTripLayer.leave`) accepts every error.
  * - The page is a layer over MainActivity (`LiveTripLayer`). It relies on `ContentView`, under it,
  *   opening the app's socket, running the error banner's checks and loading the Mapbox token, and
  *   on `MainActivity` being singleTop and ignoring intents that are not `ACTION_VIEW`.
+ * - Upstream's pages under the layer join the trip's channels on the app's socket, so the page
+ *   joins them on its own (`LiveTripConnection`). `LiveTripKoinContractTest` checks where the page
+ *   joins, from upstream's real modules.
+ * - `activityAlerts` gets `ContentView`'s `AlertsViewModel`, which `subscribeToAlerts` creates.
+ *   `LiveTripScreenTest` checks it.
  * - Its map (`LiveTripMap.kt`) copies upstream's glue between `HomeMapView` and its view models
  *   from `ContentView` and `MapAndSheetPage`, and `HomeMapView` must call `navChanged` after the
  *   viewport is set. `LiveTripMapTest` checks the calls the fork makes and their order.

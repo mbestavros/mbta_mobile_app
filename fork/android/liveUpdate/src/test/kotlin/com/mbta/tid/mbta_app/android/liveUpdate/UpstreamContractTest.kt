@@ -3,7 +3,13 @@ package com.mbta.tid.mbta_app.android.liveUpdate
 import android.app.Application
 import android.content.Intent
 import com.mbta.tid.mbta_app.android.MainActivity
+import com.mbta.tid.mbta_app.model.ErrorBannerState
+import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
+import com.mbta.tid.mbta_app.repositories.ErrorBannerStateRepository
+import com.mbta.tid.mbta_app.repositories.ErrorKey
 import com.mbta.tid.mbta_app.routes.DeepLinkState
+import com.mbta.tid.mbta_app.routes.SheetRoutes
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -61,6 +67,23 @@ class UpstreamContractTest {
 
         assertNull(activity.deepLinkStateFlow.value)
     }
+
+    @Test
+    fun `the error banner drops other pages' errors, and a null route shows them again`() =
+        runBlocking {
+            // The trip page sets its route; closing it sets null (LiveTripLayer.leave).
+            val repository = ErrorBannerStateRepository()
+            val nearby = ErrorKey(setOf(SheetRoutes.NearbyTransit::class), "NearbyViewModel")
+            val trip = TripDetailsPageFilter("t", "v", f.route.id, 0, "s", 1)
+            repository.setSheetRoute(SheetRoutes.TripDetails(trip))
+
+            repository.setDataError(nearby, "while the trip page shows") {}
+            assertNull(repository.state.value)
+
+            repository.setSheetRoute(null)
+            repository.setDataError(nearby, "after the trip page closed") {}
+            assertTrue(repository.state.value is ErrorBannerState.DataError)
+        }
 
     @Test
     fun `the parse error prefix still starts upstream's parse error message`() {
