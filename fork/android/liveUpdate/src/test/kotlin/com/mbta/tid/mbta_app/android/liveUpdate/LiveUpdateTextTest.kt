@@ -48,6 +48,8 @@ class LiveUpdateTextTest {
                 R.string.crowding_not_crowded to "Not crowded",
                 R.string.crowding_some_crowding to "Some crowding",
                 R.string.crowding_crowded to "Crowded",
+                R.string.live_update_placeholder_text to "Finding your trip…",
+                R.string.live_update_overlay_choose_destination to "Choose destination",
             )
 
         private val plurals =
@@ -334,6 +336,49 @@ class LiveUpdateTextTest {
         val state = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
 
         assertEquals("4 min to C", LiveUpdateTextFormatter.statusText(state, strings))
+    }
+
+    @Test
+    fun `bar shows the status and the ETA`() {
+        val waiting = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
+
+        assertEquals(
+            "4 min to C" to "ETA 9:30 AM",
+            LiveUpdateTextFormatter.barText(waiting, strings, choosingDestination = false),
+        )
+    }
+
+    @Test
+    fun `bar asks for a destination only where a tap picks one`() {
+        val waiting = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
+        val withDestination =
+            state(
+                f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes, 50 to 12.minutes)),
+                f.requestWithDestination,
+            )
+
+        assertEquals(
+            "4 min to C" to "Choose destination",
+            LiveUpdateTextFormatter.barText(waiting, strings, choosingDestination = true),
+        )
+        assertEquals(
+            "4 min to C" to "ETA 9:30 AM · 8 min ride",
+            LiveUpdateTextFormatter.barText(withDestination, strings, choosingDestination = true),
+        )
+    }
+
+    @Test
+    fun `bar while the trip loads and once it is finished`() {
+        val finished = state(f.snapshot(f.vehicle(InTransitTo, 40)))
+
+        assertEquals(
+            "Finding your trip…" to null,
+            LiveUpdateTextFormatter.barText(null, strings, choosingDestination = true),
+        )
+        assertEquals(
+            "Left C" to null,
+            LiveUpdateTextFormatter.barText(finished, strings, choosingDestination = true),
+        )
     }
 
     @Test

@@ -6,20 +6,31 @@ notification with a progress bar.
 
 - The Live Update shows the time until the vehicle arrives at your stop. The notification header
   shows the ETA. With a destination, it shows the arrival time and the ride time.
-- On a trip page, a "Track this trip" pill shows. Tap it to start the Live Update. This is the
-  only way to start one. Follow and a tap on a vehicle on the map only open the trip page. If
-  another trip is tracked, the new trip replaces it.
-- While a trip is tracked, a pill shows on every screen of the app.
-  - On the fork's trip page, it shows "Tap a stop to choose your destination" or "To <stop>".
-    Tap a later stop in upstream's list, or its pin on the map: a menu offers "Set as destination" and
-    "View stop details". After you board, the Live Update shows the time until you arrive. Tap
-    the pill to open the tracking sheet: "Clear destination" and "Stop tracking".
+- On a trip page, a "Track this trip" pill in that trip's route colors shows at the bottom. Tap it to
+  start the Live Update. This is the only way to start one. Follow and a tap on a vehicle on the
+  map only open the trip page. If another trip is tracked, a dialog asks first, and the new trip
+  replaces it.
+- While a trip is tracked, the tracked-trip chip shows on every screen of the app, the pages of
+  other trips too (there the "Track this trip" pill sits above it). It is a pill in the tracked
+  route's colors, and shows the trip's status as the Live Update does ("4 min to Harvard", "ETA
+  6:01 PM · 19 min ride"), with a chevron. The Live Update's progress fills the pill with a darker
+  shade of the route color.
   - On upstream's page of the tracked trip, and on stop details for the boarding or destination
-    station while you wait, it shows "Choose destination" or "To <stop>". A tap opens the fork's
-    trip page, where you pick the stop. Back returns to the page you came from.
-  - On other screens, and on stop details once you are on the vehicle, it shows "Return to trip
-    tracking".
-- "Return to trip tracking" and the notification open the page for where you are:
+    station while you wait, a tap opens the fork's trip page, where you pick the stop. Without a
+    destination, its second line says "Choose destination". Back returns to the page you came
+    from.
+  - On other screens, and on stop details once you are on the vehicle, a tap returns to the trip.
+    TalkBack reads what a tap does ("Open trip tracking" or "Choose destination").
+- On the fork's trip page, a status card sits under the header, outside the scrolling list, so it
+  shows at every sheet height. It says what the Live Update says (`LiveUpdateTextFormatter.format`),
+  with the same progress bar (the notification's segments and points, and the vehicle's mode icon
+  as the tracker), and "Tap a stop to choose where you get off" without a destination.
+  Tap a later stop in upstream's list, or its pin on the map: a menu offers "Set as destination"
+  and "View stop details". After you board, the Live Update shows the time until you arrive. The
+  card's buttons are "Clear destination" (with a destination) and "Stop tracking". "Stop tracking"
+  shows a snackbar with Undo, which tracks the same trip and destination again. The page has no
+  bar.
+- The bar and the notification open the page for where you are:
   - While you wait for the vehicle, they open stop details for the boarding station with the trip
     selected, so you can also see other departures.
   - After the vehicle leaves the boarding station, you are on it. They open the fork's trip page
@@ -33,16 +44,29 @@ notification with a progress bar.
     before boarding, already passed, or on a trip that isn't tracked) opens its details.
 - If you open the tracked trip's page yourself (it targets the boarding station), the map also
   pins the destination station. The pin stays while you move the map.
-- The pill has the route colors and the route badge on its left, like the notification. It waits
-  until the route is known, then slides in, so it never flashes the default blue first. Right
-  after "Track this trip", a spinner replaces the badge until the first trip data arrives.
-  Color, text and size changes animate.
+- The controls follow Material 3 Expressive in upstream's colors (see
+  `fork/planning/tracked-trip-bar.md`, "Visual design revision 2"):
+  - Both pills are filled with their route's colors, with the route's text color on top, like the
+    route headers of upstream's pages. No key blue: it clashes with the route-colored app.
+  - The status card is white, like upstream's trip list cards on the route-colored page, with
+    16 dp corners and larger type to mark it as the page's hero. Its buttons are a tonal pill
+    ("Clear destination") and upstream's dark contrast pill ("Stop tracking"). The Undo snackbar is
+    styled like upstream's toasts.
+  - Motion uses Material 3 Expressive's springs (`ExpressiveMotion`, copied because upstream's
+    Material 3 1.4.0 keeps them internal). The pills spring in and morph their width between
+    states. A new title rolls up into place, so the countdown visibly ticks. The tracker glides
+    along the card's track. Pills and the card's buttons square off a little while pressed.
+  - Icons are the app's own (`fa_*`, `live_data`, `mode_*`), not Material icons.
+- The chip waits until the route is known, then slides in, so it never flashes a default color
+  first. Right after "Track this trip", a spinner replaces the chip's badge until the first trip
+  data arrives. The overlay is full width; a touch beside the pills hits no Compose node and goes
+  on to upstream's UI.
 - "Track this trip" shows only after the trip data loads. Some trips show "not available" on
   the trip page because the app can't load them. These trips can't be tracked. If no trip
   data comes in 2 minutes, the Live Update ends with "No data for this trip".
 - Without a destination, the Live Update ends when the vehicle leaves your stop. With a destination,
   it ends when the vehicle arrives there.
-- Use "Stop" in the notification, or "Stop tracking" in the tracking sheet, to end it. If you swipe it
+- Use "Stop" in the notification, or "Stop tracking" in the trip page's status card, to end it. If you swipe it
   away by accident, it comes back and tracking goes on.
 - A finished state (left the stop, trip ended, cancelled) must hold across two updates, and 20
   seconds unless it's an arrival, before the Live Update ends. One glitchy vehicle update doesn't
@@ -76,14 +100,16 @@ The feature does not change upstream. Everything is in this folder:
 | `feature.gradle` | Adds `androidx.core` for `ProgressStyle`, and Robolectric and Compose UI test for the unit tests |
 | `LiveUpdateInitializer` | A content provider that starts the feature after `Application.onCreate` |
 | `TripPage` | Reads the map and trip details view models to find the open trip page. It uses the trip details `context`, not `following`, which turns off when you move the map. |
-| `LiveUpdateOverlayInstaller` | Adds the pill above `MainActivity`'s content |
+| `LiveUpdateOverlayInstaller` | Adds the tracked-trip bar and the "Track this trip" button above `MainActivity`'s content |
 | `LiveUpdateDeepLink` | Opens the trip: stop details with the app's stop deep link, as an `ACTION_VIEW` intent to `MainActivity`, or the trip page with a `LiveTripLayer.ACTION_OPEN` intent to `MainActivity` |
 | `LiveTripLayer`, `LiveTripScreen` | The fork's trip page, a `ComposeView` added over `MainActivity`'s content by `LiveUpdateOverlayInstaller` and shown while `LiveTripLayerModel.opened` is set. It reads `ACTION_OPEN` intents in `onCreate` (not when replayed from Recents) and through `addOnNewIntentListener`, and keeps the open trip in saved state. It hosts upstream's `TripDetailsView` with its own `TripDetailsViewModel` and `TripDetailsPageViewModel` in a `ViewModelStore` per trip, not the Koin singletons, so upstream's trip page keeps its own trip. A trip's store is cleared when its page leaves the composition (after the 200 ms fade out, or when another trip replaces it), unless that trip is open again. Clearing it also leaves the page's trip and vehicle channels, since upstream leaves them only when its page pauses. The page's trip and vehicle channels are on its own socket (`LiveTripConnection`), attached while the page is resumed: upstream's stop details and trip page, still resumed under the layer, join the same topics on the app's socket, and two joins of one topic on one socket close each other. `MainActivity` and `ContentView` run under it, so the app's socket, error banner backgrounding, Sentry and the Mapbox config are upstream's own. The page reads `ContentView`'s alerts view model rather than joining `alerts:v3` again, which would close `ContentView`'s join and show "Error loading data". While fully shown, the layer hides upstream's UI from accessibility services, and it keeps touches that fall between its controls. Closing it resets the error banner's route to null, so the page underneath gets its errors back. |
 | `LiveTripMap` | Upstream's `HomeMapView` with the page's own `MapViewModel`, so MainActivity's map keeps its state. It copies upstream's glue from `ContentView` and `MapAndSheetPage`: the viewport, and the trip details view model's map updates. |
 | `LiveTripStopFilter` | `TripStopsMapViewModel` wraps the page's `MapViewModel` so `HomeMapView` gets a `TripStopsLayerManager`. After each `addLayers` with `StopLayerGenerator.State.TripDetails`, it sets each stop layer's filter to upstream's generated filter and the trip's station IDs. Before the trip's stops load, it changes nothing. |
 | `LiveTripPageLifecycle` | Each trip page's own `LifecycleOwner`, provided as `LocalLifecycleOwner` around the page. It follows `MainActivity`'s and is destroyed when the page leaves, so whatever waits for ON_DESTROY (Mapbox's view annotations) lets go of the closed page. |
 | `LiveTripDestination` | `destinationFor` maps a tapped station to the trip's first visit after boarding that the vehicle hasn't reached, and `StopActionSheet` is the "Set as destination" / "View stop details" menu. `LiveTripRoute` opens it for a tap on a list row or a map pin. |
-| `LiveUpdateTrackingSheet` | The sheet behind the pill on the fork's trip page: the promoted-notification banner, "Clear destination" and "Stop tracking". |
+| `LiveTripStatusCard` | The status card on the fork's trip page: the Live Update's text and progress track, the promoted-notification warning, and the "Clear destination" and "Stop tracking" buttons. |
+| `LiveUpdateProgress` | The progress bar's segments, points and tracker rule, shared by the notification's `ProgressStyle` and the status card |
+| `ExpressiveMotion` | Material 3 Expressive springs and the press shape morph for the fork's controls |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |
 | `LiveUpdateService` | A foreground service with its own websocket. The app closes its socket in the background. |
 
@@ -140,13 +166,13 @@ what guards it. Start there when a contract breaks, and add a new contract there
 
 | Contract | Guard |
 |---|---|
-| `MainActivity.handleIntent` opens the `data` URL of an `ACTION_VIEW` intent as a deep link. The notification and "Return to trip tracking" rely on it. | `UpstreamContractTest` runs the real `handleIntent` and compares the result with the state the fork built. |
+| `MainActivity.handleIntent` opens the `data` URL of an `ACTION_VIEW` intent as a deep link. The notification and the tracked-trip bar rely on it. | `UpstreamContractTest` runs the real `handleIntent` and compares the result with the state the fork built. |
 | `TripPage` tells the trip page from stop details by the trip details view model's `context`, which upstream's `TripDetailsView` sets. | `TripDetailsViewContractTest` renders the real `TripDetailsView` both ways. |
 | `TripTracker` skips reconnects on parse errors by the start of upstream's message, `SocketError.FAILED_TO_PARSE` ("channel failed to parse"), internal to `shared`. If it changes, parse errors also reconnect, at most once every 10 seconds. | `UpstreamContractTest` reads the constant by reflection. |
 | `LiveUpdateMapPin` copies upstream's selected-pin layer, found by the `-selected-pin` ending of its ID. | `LiveUpdateMapPinTest` runs the real `StopLayerGenerator`. At runtime, check `map_pin_layer`. |
 | `LiveUpdateMapPin` finds the Mapbox `MapView` in the view tree (Compose's `MapboxMap` hosts it through `AndroidView`), and adds its layer on upstream's stop source, below the puck anchor slot. It checks every second while shown and adds the layer back if the style dropped it. If this breaks, the pin is missing. The rest of the feature still works. | Runtime check `map_pin_not_shown`: 15 checks in a row (about 15 seconds) find no `MapView`, no stop source, no puck anchor layer, or fail to add the layer. |
-| `LiveUpdateOverlayInstaller` adds the overlay in a task posted from `onActivityCreated`, and relies on `MainActivity.onCreate` calling `setContent` first. `setContent` reuses a `ComposeView` that is already the first child of the content view, so in the other order the overlay would replace upstream's UI. | Runtime check `overlay_install_order`: the first child of the content view is not upstream's `ComposeView`. If the content view is empty, the installer skips the pill. |
-| Only the map and sheet page handles deep links, on its next frame. The More page ignores them. "Return to trip tracking" sets the link, and the fork's trip page sends links for Back from a cold start and for a tapped stop. Both record the link in `SentLinks`. | 1.5 seconds after `MainActivity` shows, the overlay checks a link still pending with `pendingLinkOutcome`. From a screen where the map shows its overview, the More page may be open, so the overlay restarts `MainActivity` with the link as a new task. This drops the saved navigation state and opens the map and sheet page. From any other screen, it is runtime check `deep_link_unhandled`. |
+| `LiveUpdateOverlayInstaller` adds the overlay in a task posted from `onActivityCreated`, and relies on `MainActivity.onCreate` calling `setContent` first. `setContent` reuses a `ComposeView` that is already the first child of the content view, so in the other order the overlay would replace upstream's UI. | Runtime check `overlay_install_order`: the first child of the content view is not upstream's `ComposeView`. If the content view is empty, the installer skips the overlay. |
+| Only the map and sheet page handles deep links, on its next frame. The More page ignores them. The tracked-trip bar sets the link, and the fork's trip page sends links for Back from a cold start and for a tapped stop. Both record the link in `SentLinks`. | 1.5 seconds after `MainActivity` shows, the overlay checks a link still pending with `pendingLinkOutcome`. From a screen where the map shows its overview, the More page may be open, so the overlay restarts `MainActivity` with the link as a new task. This drops the saved navigation state and opens the map and sheet page. From any other screen, it is runtime check `deep_link_unhandled`. |
 | `LiveTripScreen` rebuilds upstream's `TripDetailsPage` (its `LaunchedEffect`s and layout) around `TripDetailsView`. `TripDetailsView` must use the view model it is given. The app's socket must open only while an activity attaches it, and the error banner shows only errors for the sheet route set with `setSheetRoute`. | `LiveTripScreenTest` renders it with the real `TripDetailsView` and checks the context, the filters, the socket attach and the sheet route. `MirroredUpstreamTest` fingerprints upstream's `TripDetailsPage` and fails when it changes. |
 | `LiveTripMap` connects `HomeMapView` to its view model as `ContentView` and `MapAndSheetPage` do: `setViewportManager` before the first `navChanged`, and the trip details `mapUpdates` forwarded to `selectedVehicleUpdated` and `tripStopsUpdated`. If upstream adds a call to that glue, the fork's map lacks it and still compiles. | `LiveTripMapTest` runs the real `HomeMapView` (without Mapbox) and checks the calls and their order. `MirroredUpstreamTest` fingerprints the glue in `ContentView` and `MapAndSheetPage` and fails when it changes. |
 | The trip page is a layer over `MainActivity`, so it relies on `MainActivity` being the task's `singleTop` root (a notification tap reaches the running one through `onNewIntent`), on `handleIntent` ignoring intents that are not `ACTION_VIEW` (it only clears the pending deep link), and on `ContentView` attaching the socket and loading the Mapbox config under the layer. | `LiveUpdateDeepLinkIntentTest` checks the manifest's launch mode and the intent. `LiveTripLayerTest` checks reading the intent and the saved state. Run phone step 8's cold start and a rotation. |
@@ -158,7 +184,7 @@ what guards it. Start there when a contract breaks, and add a new contract there
 | `LiveTripStopFilter` relies on `HomeMapView` passing a `MapLayerManager`, on `MapViewModel` changing the stop layers only through `IMapLayerManager.addLayers` (with `State.TripDetails` and the trip's stops on the trip page), and on `MapLayerManager.setLayers` replacing layers only from there. If one breaks, the map shows every stop again. Nothing else breaks. | `TripStopsLayerManagerTest` runs the real `StopLayerGenerator`. `MirroredUpstreamTest` fingerprints `MapViewModel`'s trip layer state, `updateMapDisplay` and `setLayers`. At runtime, check `trip_stop_filter`. |
 | A tap on a row of upstream's trip list calls `openSheetRoute(SheetRoutes.StopOverview(parentStationId))`, except on the target row, whose tap upstream keeps. The fork picks the destination from it. | `LiveTripScreenTest` taps rows of the real `TripDetailsView`. `MirroredUpstreamTest` fingerprints `TripStopRow`'s and `TripDetailsView`'s tap handlers. |
 | Mapbox's Compose `ViewAnnotation` (upstream's vehicle markers) is a `ComposeView` with `DisposeOnViewTreeLifecycleDestroyed`, and Compose's `AndroidView` sets the map view's tree lifecycle owner from `LocalLifecycleOwner`. With MainActivity's owner, each closed page's map stayed until the activity ended (about 200 MB of native memory per close; the app crashed out of memory on 2026-12-13). The page provides its own owner (`LiveTripPageLifecycle`). If either library changes, the leak can come back. | `LiveTripPageLifecycleTest` mimics the annotation in a real `AndroidView` and checks that it outlives the page with MainActivity's owner and is disposed with the page's. Phone: open and close the page 10 times and check `dumpsys meminfo` (see "Known limitations"). |
-| `TAB_BAR_HEIGHT` (72 dp) guesses the height of upstream's bottom tab row. The pill sits above it on the map overview. | Not checked. Look at the pill above the tabs after a rebase. |
+| `TAB_BAR_HEIGHT` (72 dp) guesses the height of upstream's bottom tab row. The bar sits above it on the map overview. | Not checked. Look at the bar above the tabs after a rebase. |
 
 A runtime check that fails logs an error, adds a `contract_violation check=<name> detail=<why>`
 entry to `LiveUpdateDiagnostics`, and on a debuggable build shows a toast. Each check reports once
@@ -204,26 +230,32 @@ Test on a phone:
    Tap a later stop and pick "Set as destination". Check that the list's highlight moves to it, the map
    refits, the notification changes and its header shows the arrival time and the ride time. Tap
    a stop before the boarding stop: stop details opens at once. Tap a stop pin on the map: the
-   same menu opens. Check that the last row in the list can be tapped above the pill. With
-   TalkBack on, check that the menu's two buttons and the tracking sheet's buttons read their
-   labels.
-4. Go to Favorites, Nearby and More. Check that "Return to trip tracking" shows above the tabs.
+   same menu opens. Check that the status card matches the notification's text and progress at
+   every sheet height, and with "Hide maps". With TalkBack on, check that the menu's two buttons,
+   the card's heading and its "Clear destination" (with the stop name) and "Stop tracking" buttons
+   read their labels. At the largest font size, check that the card's buttons wrap.
+4. Go to Favorites, Nearby and More. Check that the bar shows the trip's status above the tabs.
    Before the vehicle departs, tap it. Check that stop details opens at the boarding station with
    the trip selected. From More, the app restarts its screen first. It must not close. Check that
-   the pill now shows "Choose destination" and that a tap opens the fork's trip page. Pick a stop,
-   press Back, and check that stop details shows again with the pill showing "To <stop>".
-5. Tap a different vehicle on the map. Check that "Track this trip" shows. Tap it. Check that the
-   Live Update changes to the new trip.
+   the bar now says "Choose destination" and that a tap opens the fork's trip page. Pick a stop,
+   press Back, and check that stop details shows again with the bar showing the ETA and ride time.
+5. Tap a different vehicle on the map. Check that "Track this trip" shows in that trip's colors, above
+   the bar, which still shows the tracked trip. Tap the bar: the tracked trip opens. Go back, tap
+   "Track this trip" and confirm. Check that the button goes away, the bar changes to the new trip
+   and the Live Update changes too. Tap beside the bar and check that the map under it reacts.
+   In light and dark mode, check that the button's end edge lines up with the bar's, that both
+   lift off the map equally, and that the bar's progress line matches the notification's.
 6. Lock the phone for 5 to 10 minutes. Check that the times and the progress bar still change.
 7. Tap the notification before the vehicle departs. Check that stop details opens with the trip
    selected, in the fork and not in the official app if both are installed.
 8. With a destination, after the vehicle leaves the boarding station, tap the notification and
-   "Return to trip tracking". Check that both open the fork's trip page with live times and the
+   the tracked-trip bar. Check that both open the fork's trip page with live times and the
    destination marked, and the map showing the vehicle and the destination. Check that Back
    returns to where you were, also when you opened the page from the More page. Use a terminal
    destination, such as Alewife, at least once. On the fork's trip page:
-   - Tap another later stop, pick "Set as destination", and check that the page retargets. Tap the
-     pill, then "Clear destination", and check that the page targets the boarding stop again.
+   - Tap another later stop, pick "Set as destination", and check that the page retargets. Tap
+     the card's "Clear destination", and check that the page targets the boarding stop again. Then "Stop tracking": check that the card goes away and a snackbar offers Undo.
+     Tap Undo and check that the Live Update and the card come back, with the same destination.
    - Lock the phone for 5 minutes, unlock, and check that the times update.
    - Tap a stop in the list, and a stop pin on the map, then "View stop details". Check that
      stop details for that stop opens.
@@ -232,7 +264,7 @@ Test on a phone:
    - Back in the app, open upstream's trip page for a different trip. Check that it shows that
      trip, not the tracked one.
    - Both pages on one trip: while waiting, tap the notification (stop details with the trip
-     selected). After departure, tap "Return to trip tracking". Lock and unlock the phone three
+     selected). After departure, tap the tracked-trip bar. Lock and unlock the phone three
      times. Check that the page's times keep updating, and after Back, that stop details shows
      live times too. On a debug build, watch `ChannelDebugView` on both, and check
      `adb logcat -d -t 300 --pid=$(adb shell pidof -s com.mbta.tid.mbta_app.devOrange) *:W | grep -i -E "outdated|phx_close"`
@@ -240,13 +272,13 @@ Test on a phone:
    - With "Hide maps" on, tap the gaps between rows and the header's margins. Check that nothing
      under the page reacts. With TalkBack on, check that opening the page announces "Tracked
      trip", and that swiping through it never reaches a control of the app underneath.
-   - From the More page, open the page with the pill, tap a stop and "View stop details". Check
+   - From the More page, open the page with the bar, tap a stop and "View stop details". Check
      that stop details opens (the app restarts its screen first).
    - Cold start: swipe the app away in Recents, then tap the notification. Check that the page
      shows the map, the list and live times, with the status bar readable on the route color in
      light and dark mode. Turn on airplane mode and check that the error banner shows, then turn it
      off and check that its retry works. Check that Back opens stop details at the boarding
-     station, and that the pill there shows "Return to trip tracking". Repeat with "Hide maps"
+     station, and that the bar shows there. Repeat with "Hide maps"
      on: the list fills the screen and no map flashes first.
    - Recents: after that cold start, Back twice to close the app. Open it again from Recents.
      Check that the app's own start screen shows, not the trip page.
@@ -269,7 +301,7 @@ Test on a phone:
     targetSdk 36. On Android 13–15 and older, it relies on being the last handler added, and after
     the app was closed, Back on the trip page opened from the notification may close the app.
   - On Android 13 and older, a cold start may create `MainActivity` before the initializer's
-    posted task registers `LiveUpdateOverlayInstaller`. Then neither the trip page nor the pill
+    posted task registers `LiveUpdateOverlayInstaller`. Then neither the trip page nor the bar
     shows until the activity is recreated. Android 14 starts the activity only after
     `Application.onCreate` has finished.
 - The fork's trip page has its own map, so a second Mapbox map is in memory while it is open over
@@ -320,10 +352,10 @@ Test on a phone:
   closing the page sets it to null, which also clears the current data errors, as any route change
   in upstream does. They come back on the next failure.
 - While the trip page is open, upstream's page under it stays resumed: its polling, location and
-  channels keep running, and there is a second websocket, the page's own. The pill overlay leaves
+  channels keep running, and there is a second websocket, the page's own. The bar overlay leaves
   the composition, so its permission request and its pending-link check pause; the check runs
   again when the page closes.
 - Tracking that ends while the trip page is open leaves the page up, on the trip it was opened
-  for, without the pill.
+  for, without the status card.
 - A tapped stop on the fork's trip page, opened from the More page, restarts `MainActivity`'s
   screen to open stop details (see "Upstream contracts").

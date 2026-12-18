@@ -102,11 +102,8 @@ object LiveUpdateNotification {
             target,
             state.routePill,
             state.routeType,
-            showTracker(state),
+            LiveUpdateProgress.showsTracker(state),
         )
-
-    private fun showTracker(state: LiveUpdateState): Boolean =
-        state.routeType != null && state.stopsAway != null
 
     /** @param target opens the tracked trip when the user taps the notification. */
     fun ongoing(
@@ -226,26 +223,18 @@ object LiveUpdateNotification {
     ): NotificationCompat.ProgressStyle {
         val style = NotificationCompat.ProgressStyle().setStyledByProgress(true)
         val routeType = state.routeType
-        if (routeType != null && showTracker(state)) {
+        if (routeType != null && LiveUpdateProgress.showsTracker(state)) {
             style.setProgressTrackerIcon(
                 IconCompat.createWithBitmap(tracker(context, routeType, state.routeColor)),
             )
         }
-        val boarding = state.boardingPosition
-        val destination = state.destinationPosition
-        val segments = buildList {
-            if (boarding > 0) add(boarding)
-            if (destination != null && destination > boarding) add(destination - boarding)
-            if (isEmpty()) add(state.progressMax)
-        }
         style.setProgressSegments(
-            segments.map { length ->
+            LiveUpdateProgress.segments(state).map { length ->
                 NotificationCompat.ProgressStyle.Segment(length).apply { color?.let(::setColor) }
             },
         )
-        val points = listOfNotNull(boarding.takeIf { it > 0 }, destination?.takeIf { it > 0 })
         style.setProgressPoints(
-            points.map { position ->
+            LiveUpdateProgress.points(state).map { position ->
                 NotificationCompat.ProgressStyle.Point(position).apply { color?.let(::setColor) }
             },
         )

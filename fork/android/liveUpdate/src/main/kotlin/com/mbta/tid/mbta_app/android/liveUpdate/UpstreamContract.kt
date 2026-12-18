@@ -69,7 +69,7 @@ import java.util.concurrent.ConcurrentHashMap
  *   `LiveTripPageLifecycleTest` checks both with a real `AndroidView`.
  * - The socket's parse error message starts with [PARSE_ERROR_PREFIX] (`TripTracker`).
  *   `UpstreamContractTest` checks it.
- * - [TAB_BAR_HEIGHT]. Nothing checks it. Look at the pill above the tabs after a rebase.
+ * - [TAB_BAR_HEIGHT]. Nothing checks it. Look at the bar above the tabs after a rebase.
  *
  * A break is recorded in [LiveUpdateDiagnostics] (`contract_violation` entries). A debuggable build
  * also shows a toast, so a developer sees it right away.

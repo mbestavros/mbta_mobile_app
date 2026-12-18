@@ -4,30 +4,19 @@ import com.mbta.tid.mbta_app.model.Line
 import com.mbta.tid.mbta_app.model.LineOrRoute
 import com.mbta.tid.mbta_app.model.Route
 import com.mbta.tid.mbta_app.model.response.GlobalResponse
-import com.mbta.tid.mbta_app.model.tripDetailsPage.TripData
 
-/** The route the pill shows: its colors and its badge. */
+/** The route a pill shows: its colors and its badge. */
 internal data class PillRoute(val route: Route, val line: Line?)
 
-internal enum class PillKind {
-    /** "Track this trip" on a trip page that is not tracked. */
-    Track,
-    /** Opens the destination sheet. */
-    Picker,
-    /** Opens the tracked trip again. */
-    Return,
-}
-
 /**
- * Decides when the pill is ready to show and which route it shows. The pill waits for its route, so
- * it never shows the fallback color first and the route color a moment later.
+ * Decides when the pills are ready to show and which route they show. A pill waits for its route,
+ * so it never shows the fallback color first and the route color a moment later.
  */
 internal object LiveUpdatePillModel {
-    /** The route of the open trip page. Null until both the trip and the global data load. */
-    fun trackRoute(tripData: TripData?, global: GlobalResponse?): PillRoute? =
-        trackRouteById(tripData?.trip?.routeId, global)
-
-    /** Like [trackRoute], with the trip's route ID already read (see [OverlayPage]). */
+    /**
+     * The route of the page's untracked trip, for the "Track this trip" pill (see
+     * [OverlayPage.pageRouteId]). Null until both the trip and the global data load.
+     */
     fun trackRouteById(routeId: Route.Id?, global: GlobalResponse?): PillRoute? {
         if (routeId == null) return null
         return global?.getRoute(routeId)?.let { of(it, global) }
@@ -36,7 +25,7 @@ internal object LiveUpdatePillModel {
     /**
      * The route of the tracked trip. The tracker's snapshot has it once the first fetch is done.
      * Before that, the request's route id and the global data resolve it, so the pill shows the
-     * route color right after the user taps "Track this trip".
+     * route right after the user taps "Track this trip".
      */
     fun trackedRoute(session: LiveUpdateSession, global: GlobalResponse?): PillRoute? {
         session.snapshot?.let {

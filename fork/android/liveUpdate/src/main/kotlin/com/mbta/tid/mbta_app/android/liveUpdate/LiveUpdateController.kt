@@ -29,7 +29,15 @@ class LiveUpdateController(private val context: Context) {
     /** The user tapped "Track this trip". This replaces the current session, if there is one. */
     fun track(filter: TripDetailsPageFilter) {
         if (_session.value?.request?.tripId == filter.tripId) return
-        val request = LiveUpdateRequest.from(filter)
+        resume(LiveUpdateRequest.from(filter))
+    }
+
+    /**
+     * Tracks [request] again, with its destination. "Undo" after "Stop tracking" on the trip page
+     * uses it.
+     */
+    fun resume(request: LiveUpdateRequest) {
+        if (_session.value?.request == request) return
         if (!LiveUpdateNotification.canPost(context)) {
             _pendingPermission.value = request
             return

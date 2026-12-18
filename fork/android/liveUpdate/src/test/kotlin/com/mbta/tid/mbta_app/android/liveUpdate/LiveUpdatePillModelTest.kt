@@ -1,9 +1,7 @@
 package com.mbta.tid.mbta_app.android.liveUpdate
 
 import com.mbta.tid.mbta_app.model.ObjectCollectionBuilder
-import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
 import com.mbta.tid.mbta_app.model.response.GlobalResponse
-import com.mbta.tid.mbta_app.model.tripDetailsPage.TripData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,38 +11,21 @@ import org.junit.Test
 class LiveUpdatePillModelTest {
     private val fixtures = LiveUpdateFixtures()
 
-    private fun tripData(withTrip: Boolean = true) =
-        TripData(
-            TripDetailsPageFilter(
-                tripId = fixtures.trip.id,
-                vehicleId = "v1",
-                routeId = fixtures.route.id,
-                directionId = 0,
-                stopId = fixtures.stopC.id,
-                stopSequence = 30,
-            ),
-            trip = fixtures.trip.takeIf { withTrip },
-            tripSchedules = null,
-            tripPredictions = null,
-            vehicle = null,
-        )
-
     @Test
     fun trackPillWaitsForTheTrip() {
-        assertNull(LiveUpdatePillModel.trackRoute(null, fixtures.global))
-        assertNull(LiveUpdatePillModel.trackRoute(tripData(withTrip = false), fixtures.global))
+        assertNull(LiveUpdatePillModel.trackRouteById(null, fixtures.global))
     }
 
     @Test
     fun trackPillWaitsForGlobalData() {
-        assertNull(LiveUpdatePillModel.trackRoute(tripData(), null))
+        assertNull(LiveUpdatePillModel.trackRouteById(fixtures.route.id, null))
     }
 
     @Test
     fun trackPillUsesTheTripRoute() {
         assertEquals(
             fixtures.route,
-            LiveUpdatePillModel.trackRoute(tripData(), fixtures.global)?.route,
+            LiveUpdatePillModel.trackRouteById(fixtures.route.id, fixtures.global)?.route,
         )
     }
 

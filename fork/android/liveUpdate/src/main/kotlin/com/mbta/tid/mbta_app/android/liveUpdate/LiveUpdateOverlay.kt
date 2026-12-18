@@ -5,35 +5,40 @@ import android.content.ContextWrapper
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,15 +53,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -65,6 +78,7 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.mbta.tid.mbta_app.android.MainActivity
 import com.mbta.tid.mbta_app.android.R
+import com.mbta.tid.mbta_app.android.component.LiveIcon
 import com.mbta.tid.mbta_app.android.component.RoutePill
 import com.mbta.tid.mbta_app.android.component.RoutePillType
 import com.mbta.tid.mbta_app.android.util.Typography
@@ -79,12 +93,16 @@ import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 
 /**
- * The Live Update pill. On a trip page that is not tracked, it offers to track the trip. So does
- * stop details with a trip selected that is not tracked, whether or not a vehicle is on it yet.
- * These are the only ways to start a Live Update. On the trip page of the tracked trip, and on the
- * stop details page of its boarding or destination station, it opens the fork's trip page
- * ([LiveTripLayer]), where a tap on a stop picks the destination. On other screens, it opens the
- * tracked trip again.
+ * The Live Update controls over MainActivity's pages.
+ *
+ * While a trip is tracked, the tracked-trip chip shows on every page with the trip's status. On the
+ * trip page of the tracked trip, and on the stop details page of its boarding or destination
+ * station while waiting, a tap opens the fork's trip page ([LiveTripLayer]), where a tap on a stop
+ * picks the destination. On other pages, it opens the tracked trip again.
+ *
+ * On a trip page that is not tracked, and on stop details with a trip selected that is not tracked,
+ * a "Track this trip" pill in that trip's colors shows above the chip. These are the only ways to
+ * start a Live Update.
  */
 @Composable
 fun LiveUpdateOverlay(
@@ -111,10 +129,11 @@ fun LiveUpdateOverlay(
 
     if (pendingPermission != null) PermissionRequest(controller)
 
-    // An untracked trip on the trip page or selected on stop details offers "Track this trip", even
-    // while another trip is tracked.
+    // The tracked trip shows on every page, the pages of other trips too, so the way back to it is
+    // never lost. An untracked trip on the trip page or selected on stop details also offers
+    // "Track this trip", above the chip.
     val trackFilter = page.trackableFilter?.takeIf { it.tripId != session?.request?.tripId }
-    val current = session.takeIf { trackFilter == null }
+    val current = session
     val onTrackedTripPage =
         current != null && page.tripPageOpen && page.pageTripId == current.request.tripId
     val global = current?.snapshot?.global
@@ -128,7 +147,9 @@ fun LiveUpdateOverlay(
             )
     // Aboard, the trip page is the only page that matters, so the station page offers the way back.
     val riding = current?.state?.phase is LiveUpdatePhase.Riding
-    val showsPicker = onTrackedTripPage || (onStationPage && !riding)
+    // On the trip's own page, the chip opens the fork's trip page, where a tap on a stop picks the
+    // destination. Elsewhere, it opens the trip's own page (see returnToTrip).
+    val opensTripPage = onTrackedTripPage || (onStationPage && !riding)
     val onEntryScreen = page.onEntryScreen
     CheckSentLinks(onEntryScreen)
 
@@ -147,44 +168,38 @@ fun LiveUpdateOverlay(
     var confirmSwitch by remember { mutableStateOf<TripDetailsPageFilter?>(null) }
     LaunchedEffect(trackFilter) { if (confirmSwitch != trackFilter) confirmSwitch = null }
 
-    // One pill for every state, so it animates from one state to the next instead of popping.
-    val pillContent =
-        when {
-            trackFilter != null ->
-                LiveUpdatePillModel.trackRouteById(page.pageRouteId, repositoryGlobal)?.let {
-                    PillContent(
-                        PillKind.Track,
-                        it,
-                        starting = false,
-                        title = stringResource(R.string.live_update_overlay_track),
-                        subtitle = null,
-                    )
-                }
-            current != null ->
-                LiveUpdatePillModel.trackedRoute(current, repositoryGlobal)?.let {
-                    trackedPillContent(current, it, showsPicker)
-                }
-            else -> null
-        }
-    AnimatedLiveUpdatePill(
-        pillContent,
-        bottomPadding = if (onEntryScreen) UpstreamContract.TAB_BAR_HEIGHT + 12.dp else 16.dp,
-    ) {
-        when {
-            trackFilter != null ->
-                if (LiveUpdateSwitch.needsConfirmation(session, trackFilter)) {
-                    confirmSwitch = trackFilter
-                } else {
-                    controller.track(trackFilter)
-                }
-            current == null -> Unit
-            else -> {
-                val activity = context.findMainActivity() ?: return@AnimatedLiveUpdatePill
-                if (showsPicker) openTripPage(activity, current)
-                else returnToTrip(activity, current)
-            }
+    val barContent = current?.let { tracked ->
+        LiveUpdatePillModel.trackedRoute(tracked, repositoryGlobal)?.let {
+            trackedBarContent(tracked, it, opensTripPage)
         }
     }
+    val trackRoute = trackFilter?.let {
+        LiveUpdatePillModel.trackRouteById(page.pageRouteId, repositoryGlobal)
+    }
+    val bottomPadding by
+        animateDpAsState(
+            if (onEntryScreen) UpstreamContract.TAB_BAR_HEIGHT + 12.dp else 16.dp,
+            ExpressiveMotion.defaultSpatial(),
+            label = "pillPadding",
+        )
+    LiveUpdateBottomControls(
+        track = trackRoute,
+        bar = barContent,
+        bottomPadding = bottomPadding,
+        onTrack = {
+            val filter = trackFilter ?: return@LiveUpdateBottomControls
+            if (LiveUpdateSwitch.needsConfirmation(session, filter)) {
+                confirmSwitch = filter
+            } else {
+                controller.track(filter)
+            }
+        },
+        onOpenTracked = {
+            val tracked = current ?: return@LiveUpdateBottomControls
+            val activity = context.findMainActivity() ?: return@LiveUpdateBottomControls
+            if (opensTripPage) openTripPage(activity, tracked) else returnToTrip(activity, tracked)
+        },
+    )
     confirmSwitch?.let { filter ->
         SwitchTripDialog(
             currentTrip = LiveUpdateSwitch.currentTripName(session),
@@ -198,50 +213,32 @@ fun LiveUpdateOverlay(
 }
 
 /**
- * The pill on the trip page layer ([LiveTripLayer]). The page shows the tracked trip, where a tap
- * on a stop picks the destination, so the pill opens the tracking sheet: clear the destination, or
- * stop tracking. It goes away if tracking stops or moves to another trip.
+ * The overlay's controls at the bottom of the screen: "Track this trip" in the page trip's colors
+ * ([track]), stacked above the tracked-trip chip ([bar]). Either can be missing. Both are centered
+ * and as wide as their content, up to a cap. Focus order is the Track pill, then the chip.
  */
 @Composable
-internal fun LiveTripPill(
-    tripId: String,
-    controller: LiveUpdateController = koinInject(),
-    globalRepository: IGlobalRepository = koinInject(),
+internal fun LiveUpdateBottomControls(
+    track: PillRoute?,
+    bar: PillContent?,
+    bottomPadding: Dp,
+    onTrack: () -> Unit,
+    onOpenTracked: () -> Unit,
 ) {
-    val session by controller.session.collectAsState()
-    val repositoryGlobal by globalRepository.state.collectAsState()
-    val tracked = session?.takeIf { it.request.tripId == tripId }
-    var sheetOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(tracked == null) { if (tracked == null) sheetOpen = false }
-    val content = tracked?.let { current ->
-        LiveUpdatePillModel.trackedRoute(current, repositoryGlobal)?.let {
-            trackedPillContent(current, it, showsPicker = true, onTripPage = true)
+    Box(
+        Modifier.fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier.widthIn(max = CONTROLS_MAX_WIDTH),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AnimatedTrackTripButton(track, onTrack)
+            AnimatedTrackedTripBar(bar, onOpenTracked)
         }
     }
-    AnimatedLiveUpdatePill(content, bottomPadding = 16.dp) { if (tracked != null) sheetOpen = true }
-    if (sheetOpen && tracked != null) {
-        TrackedSheet(controller, tracked, onClose = { sheetOpen = false })
-    }
-}
-
-@Composable
-private fun TrackedSheet(
-    controller: LiveUpdateController,
-    session: LiveUpdateSession,
-    onClose: () -> Unit,
-) {
-    TrackingSheet(
-        session,
-        onDismiss = onClose,
-        onClearDestination = {
-            controller.setDestination(null, null)
-            onClose()
-        },
-        onStop = {
-            controller.stop()
-            onClose()
-        },
-    )
 }
 
 /**
@@ -387,114 +384,195 @@ private fun PermissionRequest(controller: LiveUpdateController) {
     }
 }
 
-/** What the pill shows. A new [title] crossfades; [subtitle] updates in place. */
+/** What the tracked-trip chip shows. A new [title] rolls in; [subtitle] updates in place. */
 internal data class PillContent(
-    val kind: PillKind,
     val route: PillRoute,
     /** True until the tracker computes its first state. The badge shows a spinner meanwhile. */
     val starting: Boolean,
     val title: String,
     val subtitle: String?,
+    /** What a tap does, read by screen readers ("double-tap to choose destination"). */
+    val clickLabel: String? = null,
+    /** The Live Update's progress, 0 to 1, for the fill inside the chip. Null: none. */
+    val progress: Float? = null,
 )
 
+/**
+ * The tracked-trip chip: the trip's status at a glance, as the Live Update shows it. A tap opens
+ * the trip ([opensTripPage] decides where), which [PillContent.clickLabel] tells screen readers.
+ */
 @Composable
-private fun trackedPillContent(
+private fun trackedBarContent(
     session: LiveUpdateSession,
     route: PillRoute,
-    showsPicker: Boolean,
-    onTripPage: Boolean = false,
+    opensTripPage: Boolean,
 ): PillContent {
     val context = LocalContext.current
     val strings = remember(context) { ContextStringLookup(context) }
     val state = session.state
-    val starting = LiveUpdatePillModel.isStarting(session)
-    if (showsPicker) {
-        val destination = state?.destinationStopName
-        return PillContent(
-            PillKind.Picker,
-            route,
-            starting,
-            title =
-                if (destination != null) {
-                    stringResource(R.string.live_update_overlay_destination, destination)
-                } else if (onTripPage) {
-                    stringResource(R.string.live_update_overlay_tap_stop)
-                } else {
-                    stringResource(R.string.live_update_overlay_choose_destination)
-                },
-            subtitle = null,
-        )
-    }
+    val (title, subtitle) = LiveUpdateTextFormatter.barText(state, strings, opensTripPage)
+    val choosing = opensTripPage && !session.request.hasDestination
     return PillContent(
-        PillKind.Return,
         route,
-        starting,
-        title = stringResource(R.string.live_update_overlay_return),
-        subtitle = state?.let { LiveUpdateTextFormatter.statusText(it, strings) },
+        starting = LiveUpdatePillModel.isStarting(session),
+        title = title,
+        subtitle = subtitle,
+        clickLabel =
+            stringResource(
+                if (choosing) R.string.live_update_overlay_choose_destination
+                else R.string.live_update_bar_open,
+            ),
+        progress = state?.let { LiveUpdateProgress.fraction(it) },
     )
 }
 
-private const val COLOR_ANIMATION_MS = 300
+/*
+ * Both pills are filled with their route's colors, with the route's text color on top, as the
+ * route headers of upstream's pages are. That keeps their text as legible as the route's own
+ * badge, and keeps blue (upstream's key color) out of a route-colored app. Motion follows Material
+ * 3 Expressive (see ExpressiveMotion): the pills spring in, morph their width between states, roll
+ * a new title in, and square off a little while pressed.
+ */
+private val PILL_ELEVATION = 6.dp
+private val CONTROLS_MAX_WIDTH = 600.dp
+
+/** How much the progress fill darkens the route color. Darker only adds contrast to white text. */
+private const val PROGRESS_FILL_ALPHA = 0.14f
 
 /**
- * Slides the pill in once [content] is ready, and out when it turns null. The pill keeps its last
+ * Slides the chip in once [content] is ready, and out when it turns null. The chip keeps its last
  * content while it slides out, and does not take taps then.
  */
 @Composable
-private fun AnimatedLiveUpdatePill(content: PillContent?, bottomPadding: Dp, onClick: () -> Unit) {
+private fun AnimatedTrackedTripBar(content: PillContent?, onClick: () -> Unit) {
     var lastContent by remember { mutableStateOf(content) }
     if (content != null) SideEffect { lastContent = content }
     val visible = remember { MutableTransitionState(false) }
     visible.targetState = content != null
-    val padding by animateDpAsState(bottomPadding, label = "pillPadding")
     val currentOnClick by rememberUpdatedState(onClick)
     AnimatedVisibility(
         visibleState = visible,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter =
+            slideInVertically(ExpressiveMotion.defaultSpatial()) { it } +
+                scaleIn(
+                    ExpressiveMotion.defaultSpatial(),
+                    initialScale = 0.85f,
+                    transformOrigin = BOTTOM_CENTER,
+                ) +
+                fadeIn(ExpressiveMotion.defaultEffects()),
+        exit =
+            slideOutVertically(ExpressiveMotion.defaultEffects()) { it } +
+                fadeOut(ExpressiveMotion.fastEffects()),
     ) {
         val shown = content ?: lastContent ?: return@AnimatedVisibility
-        LiveUpdatePill(shown, padding, enabled = content != null) { currentOnClick() }
+        TrackedTripBar(shown, enabled = content != null) { currentOnClick() }
     }
 }
 
-/** The pill in the route colors, with the route badge on the left. */
+/**
+ * Grows "Track this trip" out of the chip's top edge. The space above the chip is part of the pill,
+ * so it animates with it. The pill keeps its route while it leaves, and ignores taps then.
+ */
 @Composable
-internal fun LiveUpdatePill(
-    content: PillContent,
-    bottomPadding: Dp,
+private fun AnimatedTrackTripButton(route: PillRoute?, onClick: () -> Unit) {
+    var lastRoute by remember { mutableStateOf(route) }
+    if (route != null) SideEffect { lastRoute = route }
+    val state = remember { MutableTransitionState(false) }
+    state.targetState = route != null
+    val currentOnClick by rememberUpdatedState(onClick)
+    AnimatedVisibility(
+        visibleState = state,
+        enter =
+            scaleIn(
+                ExpressiveMotion.fastSpatial(),
+                initialScale = 0.8f,
+                transformOrigin = BOTTOM_CENTER,
+            ) + fadeIn(ExpressiveMotion.defaultEffects()),
+        exit =
+            scaleOut(
+                ExpressiveMotion.defaultEffects(),
+                targetScale = 0.8f,
+                transformOrigin = BOTTOM_CENTER,
+            ) + fadeOut(ExpressiveMotion.fastEffects()),
+    ) {
+        val shown = route ?: lastRoute ?: return@AnimatedVisibility
+        TrackTripButton(shown, Modifier.padding(bottom = 8.dp), enabled = route != null) {
+            currentOnClick()
+        }
+    }
+}
+
+private val BOTTOM_CENTER = TransformOrigin(0.5f, 1f)
+
+/**
+ * Starts tracking the page's trip: a pill in that trip's route colors, with its badge and the live
+ * data icon of upstream's realtime predictions.
+ */
+@Composable
+internal fun TrackTripButton(
+    route: PillRoute,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val route = content.route.route
-    val background by
-        animateColorAsState(
-            composeColor(route.color) ?: colorResource(R.color.key),
-            tween(COLOR_ANIMATION_MS),
-            label = "pillBackground",
-        )
-    val foreground by
-        animateColorAsState(
-            composeColor(route.textColor) ?: colorResource(R.color.fill3),
-            tween(COLOR_ANIMATION_MS),
-            label = "pillForeground",
-        )
+    Pill(
+        route,
+        onClick,
+        modifier = modifier,
+        enabled = enabled,
+        badge = { foreground -> PillBadge(route, starting = false, foreground) },
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LiveIcon(size = 16.dp)
+            Text(
+                stringResource(R.string.live_update_overlay_track),
+                style = Typography.calloutSemibold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * The tracked-trip chip: the route badge, two lines of status and a chevron, with the Live Update's
+ * progress as a darker fill. One button for screen readers.
+ */
+@Composable
+internal fun TrackedTripBar(content: PillContent, enabled: Boolean = true, onClick: () -> Unit) {
     var lastSubtitle by remember { mutableStateOf(content.subtitle) }
     content.subtitle?.let { SideEffect { lastSubtitle = it } }
 
     Pill(
-        background,
-        foreground,
-        bottomPadding,
+        content.route,
         onClick,
         enabled = enabled,
-        badge = { PillBadge(content, foreground) },
+        onClickLabel = content.clickLabel,
+        progress = content.progress.takeUnless { content.starting },
+        badge = { foreground -> PillBadge(content.route, content.starting, foreground) },
+        trailing = { foreground ->
+            Icon(
+                painterResource(R.drawable.fa_chevron_right),
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = foreground,
+            )
+        },
     ) {
-        // The pill animates its own size, so the title only fades.
+        // A new title rolls up into place, so the countdown visibly ticks. The pill springs to its
+        // new width on its own, so the title doesn't animate a size of its own.
         AnimatedContent(
             content.title,
+            modifier = Modifier.clipToBounds(),
             transitionSpec = {
-                (fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90))).using(null)
+                (slideInVertically(ExpressiveMotion.fastSpatial()) { it } +
+                        fadeIn(ExpressiveMotion.defaultEffects()) togetherWith
+                        slideOutVertically(ExpressiveMotion.fastSpatial()) { -it } +
+                            fadeOut(ExpressiveMotion.fastEffects()))
+                    .using(null)
             },
             label = "pillTitle",
         ) { title ->
@@ -507,8 +585,12 @@ internal fun LiveUpdatePill(
         }
         AnimatedVisibility(
             visible = content.subtitle != null,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
+            enter =
+                fadeIn(ExpressiveMotion.defaultEffects()) +
+                    expandVertically(ExpressiveMotion.defaultSpatial()),
+            exit =
+                fadeOut(ExpressiveMotion.fastEffects()) +
+                    shrinkVertically(ExpressiveMotion.defaultEffects()),
         ) {
             Text(
                 content.subtitle ?: lastSubtitle.orEmpty(),
@@ -521,16 +603,104 @@ internal fun LiveUpdatePill(
 }
 
 /**
- * The route badge, or a spinner while tracking starts. The badge has the pill's color, so an
- * outline in the text color sets it apart. Its content description names the route, which the pill
- * text no longer does.
+ * A pill in [route]'s colors, as wide as its content. The colors, the width and the progress fill
+ * spring to new values, and the pill squares off a little while pressed.
  */
 @Composable
-private fun PillBadge(content: PillContent, foreground: Color) {
+private fun Pill(
+    route: PillRoute,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClickLabel: String? = null,
+    progress: Float? = null,
+    badge: @Composable (foreground: Color) -> Unit,
+    trailing: (@Composable (foreground: Color) -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val background by
+        animateColorAsState(
+            composeColor(route.route.color) ?: colorResource(R.color.key),
+            ExpressiveMotion.defaultEffects(),
+            label = "pillBackground",
+        )
+    val foreground by
+        animateColorAsState(
+            composeColor(route.route.textColor) ?: colorResource(R.color.fill3),
+            ExpressiveMotion.defaultEffects(),
+            label = "pillForeground",
+        )
+    val fill by
+        animateFloatAsState(progress ?: 0f, ExpressiveMotion.defaultSpatial(), label = "pillFill")
+    val fillAlpha by
+        animateFloatAsState(
+            if (progress != null) PROGRESS_FILL_ALPHA else 0f,
+            ExpressiveMotion.defaultEffects(),
+            label = "pillFillAlpha",
+        )
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Surface(
+        modifier = modifier.pressScale(interactionSource),
+        shape = pressMorphShape(interactionSource),
+        color = background,
+        contentColor = foreground,
+        shadowElevation = PILL_ELEVATION,
+    ) {
+        Row(
+            Modifier.clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    enabled = enabled,
+                    onClickLabel = onClickLabel,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                // Draw-only: the status text says the same, so screen readers get nothing extra.
+                .drawBehind {
+                    if (fillAlpha <= 0f) return@drawBehind
+                    val width = size.width * fill.coerceIn(0f, 1f)
+                    drawRect(
+                        Color.Black.copy(alpha = fillAlpha),
+                        topLeft = Offset(if (rtl) size.width - width else 0f, 0f),
+                        size = Size(width, size.height),
+                    )
+                }
+                .animateContentSize(ExpressiveMotion.defaultSpatial())
+                .heightIn(min = 48.dp)
+                .padding(start = 12.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            badge(foreground)
+            Column(Modifier.weight(1f, fill = false), content = content)
+            trailing?.invoke(foreground)
+        }
+    }
+}
+
+/**
+ * The route badge, or a spinner while tracking starts. The badge has the pill's color, so an
+ * outline in the text color sets it apart. Its content description names the route, which the pill
+ * text doesn't.
+ */
+@Composable
+private fun PillBadge(route: PillRoute, starting: Boolean, foreground: Color) {
     val startingLabel = stringResource(R.string.live_update_overlay_starting)
-    Crossfade(content.starting, label = "pillBadge") { starting ->
+    AnimatedContent(
+        route.takeUnless { starting },
+        transitionSpec = {
+            (scaleIn(ExpressiveMotion.fastSpatial(), initialScale = 0.6f) +
+                    fadeIn(ExpressiveMotion.defaultEffects()) togetherWith
+                    fadeOut(ExpressiveMotion.fastEffects()))
+                .using(null)
+        },
+        contentAlignment = Alignment.Center,
+        label = "pillBadge",
+    ) { shown ->
         Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) {
-            if (starting) {
+            if (shown == null) {
                 // The indicator is its own semantics node. Clear it so the label merges into the
                 // pill and TalkBack reads one button.
                 CircularProgressIndicator(
@@ -542,49 +712,12 @@ private fun PillBadge(content: PillContent, foreground: Color) {
                 )
             } else {
                 RoutePill(
-                    content.route.route,
-                    content.route.line,
+                    shown.route,
+                    shown.line,
                     type = RoutePillType.FlexCompact,
                     border = BorderStroke(1.5.dp, foreground),
                 )
             }
-        }
-    }
-}
-
-@Composable
-internal fun Pill(
-    background: Color,
-    foreground: Color,
-    bottomPadding: Dp,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    badge: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Surface(
-        modifier =
-            Modifier.navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        shape = RoundedCornerShape(50),
-        color = background,
-        contentColor = foreground,
-        shadowElevation = 6.dp,
-    ) {
-        Row(
-            Modifier.animateContentSize()
-                .padding(start = if (badge != null) 12.dp else 20.dp, end = 20.dp)
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            badge?.invoke()
-            Column(
-                horizontalAlignment =
-                    if (badge != null) Alignment.Start else Alignment.CenterHorizontally,
-                content = content,
-            )
         }
     }
 }

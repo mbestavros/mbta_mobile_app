@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * opened it. The More page ignores links, so a link can stay pending. The overlay sees upstream's
  * page and decides what to do (see [pendingLinkOutcome]).
  *
- * The pill and the trip page layer ([LiveTripLayer]) send links from inside MainActivity. Both go
- * through here, so one check covers both.
+ * The tracked-trip bar and the trip page layer ([LiveTripLayer]) send links from inside
+ * MainActivity. Both go through here, so one check covers both.
  *
  * MainActivity clears its pending deep link for any intent that isn't `ACTION_VIEW`, the trip
  * page's notification tap included. A link pending then is dropped, and the check counts it as

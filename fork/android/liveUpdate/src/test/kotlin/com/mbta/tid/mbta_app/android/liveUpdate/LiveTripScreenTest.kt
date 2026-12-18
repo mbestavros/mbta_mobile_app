@@ -395,7 +395,7 @@ class LiveTripScreenTest {
         compose.waitForIdle()
 
         // A later stop opens the menu, not its details. "View stop details" opens them. On this
-        // small test screen the pill covers the row, so the row's click action is used.
+        // small test screen the row may be off screen, so the row's click action is used.
         tapRow("D")
         compose.waitForIdle()
         assertEquals(emptyList<String>(), openedStops)
@@ -430,36 +430,39 @@ class LiveTripScreenTest {
 
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
-    private fun renderPill(session: LiveUpdateSession) {
+    private fun renderStatus(
+        session: LiveUpdateSession,
+        onStopped: (LiveUpdateRequest) -> Unit = {},
+    ) {
         val controller = LiveUpdateController(RuntimeEnvironment.getApplication())
         controller.publish(session)
-        compose.setContent { MyApplicationTheme { LiveTripPill(f.request.tripId, controller) } }
+        compose.setContent {
+            MyApplicationTheme { LiveTripStatus(f.request.tripId, controller, onStopped) }
+        }
         compose.waitForIdle()
     }
 
     @Test
-    fun `the trip page's pill is a button that opens the tracking sheet`() {
-        renderPill(LiveUpdateSession(f.request))
+    fun `the trip page's status card offers to stop tracking and hands back the request`() {
+        val stopped = mutableListOf<LiveUpdateRequest>()
+        renderStatus(LiveUpdateSession(f.request)) { stopped += it }
 
         compose
-            .onNodeWithText(string(R.string.live_update_overlay_tap_stop))
+            .onNodeWithText(string(R.string.live_update_card_stop))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assertHasClickAction()
             .assertIsEnabled()
             .performClick()
         compose.waitForIdle()
 
-        compose
-            .onNodeWithText(string(R.string.live_update_sheet_stop))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-            .assertIsEnabled()
+        assertEquals(listOf(f.request), stopped)
     }
 
     @Test
-    fun `the trip page has no pill once another trip is tracked`() {
-        renderPill(LiveUpdateSession(f.request.copy(tripId = "other")))
+    fun `the trip page has no status card once another trip is tracked`() {
+        renderStatus(LiveUpdateSession(f.request.copy(tripId = "other")))
 
-        compose.onNodeWithText(string(R.string.live_update_overlay_tap_stop)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.live_update_card_stop)).assertDoesNotExist()
     }
 
     @Test

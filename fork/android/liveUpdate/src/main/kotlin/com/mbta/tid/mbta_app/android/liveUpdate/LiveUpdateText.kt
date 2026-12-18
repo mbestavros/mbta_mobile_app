@@ -215,6 +215,30 @@ object LiveUpdateTextFormatter {
         return parts.takeIf { it.isNotEmpty() }?.joinToString(SEPARATOR)
     }
 
+    /**
+     * The tracked-trip bar's two lines: the status ("4 min to Harvard") and the ETA. When a tap on
+     * the bar opens the trip page to pick a destination ([choosingDestination]) and none is set,
+     * the second line says so instead. Null [state] is a trip that is still loading.
+     */
+    fun barText(
+        state: LiveUpdateState?,
+        strings: StringLookup,
+        choosingDestination: Boolean,
+    ): Pair<String, String?> {
+        if (state == null) return strings.string(R.string.live_update_placeholder_text) to null
+        val second =
+            if (
+                choosingDestination &&
+                    state.destinationStopName == null &&
+                    state.phase !is LiveUpdatePhase.Finished
+            ) {
+                strings.string(R.string.live_update_overlay_choose_destination)
+            } else {
+                subText(state, strings)
+            }
+        return statusText(state, strings) to second
+    }
+
     private fun rideDurationText(state: LiveUpdateState, strings: StringLookup): String? =
         state.rideDuration?.let { duration ->
             val totalMinutes = duration.inWholeMinutes.toInt().coerceAtLeast(1)

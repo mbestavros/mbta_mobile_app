@@ -1,23 +1,29 @@
 package com.mbta.tid.mbta_app.android.liveUpdate
 
 import android.app.Application
-import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
 import com.mbta.tid.mbta_app.android.R
+import com.mbta.tid.mbta_app.model.Vehicle.CurrentStatus.InTransitTo
+import kotlin.time.Duration.Companion.minutes
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -40,8 +46,17 @@ class LiveUpdateOverlayAccessibilityTest {
     private val hasNoRole = SemanticsMatcher.keyNotDefined(SemanticsProperties.Role)
     private val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
 
-    private fun setSheet(
+    private val f = LiveUpdateFixtures()
+
+    private val waitingState by lazy {
+        val snapshot = f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes))
+        val anchor = checkNotNull(TrackingAnchor.from(snapshot, f.request))
+        LiveUpdateStateCalculator.compute(snapshot, f.request, anchor, true, f.now)
+    }
+
+    private fun setCard(
         destinationName: String?,
+        state: LiveUpdateState? = waitingState,
         canPostPromoted: Boolean = true,
         onClearDestination: () -> Unit = {},
         onStop: () -> Unit = {},
@@ -49,10 +64,9 @@ class LiveUpdateOverlayAccessibilityTest {
     ) {
         compose.setContent {
             MyApplicationTheme {
-                TrackingSheetContent(
-                    state = null,
+                LiveTripStatusCardContent(
+                    state = state,
                     canPostPromoted = canPostPromoted,
-                    boardingStopName = "Park Street",
                     destinationName = destinationName,
                     onClearDestination = onClearDestination,
                     onStop = onStop,
@@ -62,55 +76,62 @@ class LiveUpdateOverlayAccessibilityTest {
         }
     }
 
+    private fun hasClickLabel(label: String) =
+        SemanticsMatcher("has click label $label") {
+            it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+        }
+
+    private val hasNoRangeInfo =
+        SemanticsMatcher.keyNotDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    private val red = f.route
+
     @Test
-    fun pillIsAButtonWithItsLabel() {
+    fun trackButtonIsOneButtonThatNamesTheRoute() {
         var clicks = 0
         val label = string(R.string.live_update_overlay_track)
         compose.setContent {
-            MyApplicationTheme {
-                Pill(Color.Black, Color.White, 16.dp, onClick = { clicks++ }) { Text(label) }
-            }
+            MyApplicationTheme { TrackTripButton(PillRoute(red, null), onClick = { clicks++ }) }
         }
 
+        // The text and the badge are in the merged button, so TalkBack reads both (unlike M3's
+        // icon and text extended FAB, which clears the text).
         compose
-            .onNodeWithText(label)
+            .onNode(hasText(label) and hasClickAction())
             .assert(hasRole(Role.Button))
-            .assertHasClickAction()
+            .assert(hasContentDescription("Red Line", substring = true))
             .assertIsEnabled()
             .performClick()
         assertEquals(1, clicks)
     }
 
-    private val red = LiveUpdateFixtures().route
+    private fun barContent(starting: Boolean) =
+        PillContent(
+            PillRoute(red, null),
+            starting = starting,
+            title = "4 min to Park Street",
+            subtitle = "ETA 9:30 AM",
+            clickLabel = string(R.string.live_update_bar_open),
+            progress = 0.4f,
+        )
 
     private fun setPill(starting: Boolean, onClick: () -> Unit = {}) {
         compose.setContent {
-            MyApplicationTheme {
-                LiveUpdatePill(
-                    PillContent(
-                        PillKind.Return,
-                        PillRoute(red, null),
-                        starting = starting,
-                        title = string(R.string.live_update_overlay_return),
-                        subtitle = "5 min",
-                    ),
-                    bottomPadding = 16.dp,
-                    onClick = onClick,
-                )
-            }
+            MyApplicationTheme { TrackedTripBar(barContent(starting), onClick = onClick) }
         }
     }
 
     @Test
-    fun routePillNamesTheRouteWithItsBadge() {
+    fun barNamesTheRouteTheStatusAndWhatATapDoes() {
         var clicks = 0
         setPill(starting = false) { clicks++ }
 
         compose
-            .onNodeWithText(string(R.string.live_update_overlay_return))
+            .onNodeWithText("4 min to Park Street")
             .assert(hasRole(Role.Button))
             .assert(hasContentDescription("Red Line", substring = true))
-            .assert(hasText("5 min"))
+            .assert(hasText("ETA 9:30 AM"))
+            .assert(hasClickLabel(string(R.string.live_update_bar_open)))
             .assertHasClickAction()
             .assertIsEnabled()
             .performClick()
@@ -118,57 +139,168 @@ class LiveUpdateOverlayAccessibilityTest {
     }
 
     @Test
-    fun startingPillSaysSoInsteadOfTheBadge() {
+    fun barProgressFillAddsNothingForScreenReaders() {
+        setPill(starting = false)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("4 min to Park Street").assert(hasNoRangeInfo)
+        compose
+            .onAllNodes(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+                useUnmergedTree = true,
+            )
+            .assertCountEquals(0)
+    }
+
+    @Test
+    fun startingBarSaysSoInsteadOfTheBadge() {
         compose.mainClock.autoAdvance = false
         setPill(starting = true)
         compose.mainClock.advanceTimeBy(1_000)
 
         compose
-            .onNodeWithText(string(R.string.live_update_overlay_return))
+            .onNodeWithText("4 min to Park Street")
             .assert(hasRole(Role.Button))
             .assert(hasContentDescription(string(R.string.live_update_overlay_starting)))
             .assertHasClickAction()
     }
 
     @Test
-    fun clearDestinationIsAButtonThatReadsItsDetail() {
-        var clears = 0
-        setSheet("Davis", onClearDestination = { clears++ })
+    fun trackButtonAndTrackedBarAreSeparateButtons() {
+        var tracks = 0
+        var opens = 0
+        compose.setContent {
+            MyApplicationTheme {
+                LiveUpdateBottomControls(
+                    track = PillRoute(red, null),
+                    bar = barContent(starting = false),
+                    bottomPadding = 16.dp,
+                    onTrack = { tracks++ },
+                    onOpenTracked = { opens++ },
+                )
+            }
+        }
+        compose.waitForIdle()
 
         compose
-            .onNodeWithText(string(R.string.live_update_sheet_clear_destination, "Davis"))
+            .onNodeWithText(string(R.string.live_update_overlay_track), useUnmergedTree = true)
+            .assertExists()
+        compose
+            .onNode(hasText(string(R.string.live_update_overlay_track)) and hasClickAction())
             .assert(hasRole(Role.Button))
-            .assert(
-                hasText(
-                    string(R.string.live_update_sheet_no_destination_detail, "Park Street"),
+            .performClick()
+        assertEquals(1 to 0, tracks to opens)
+        compose
+            .onNode(hasText("4 min to Park Street") and hasClickAction())
+            .assert(hasRole(Role.Button))
+            .performClick()
+        assertEquals(1 to 1, tracks to opens)
+    }
+
+    @Test
+    fun withoutATrackedTripOnlyTheTrackButtonShows() {
+        compose.setContent {
+            MyApplicationTheme {
+                LiveUpdateBottomControls(
+                    track = PillRoute(red, null),
+                    bar = null,
+                    bottomPadding = 16.dp,
+                    onTrack = {},
+                    onOpenTracked = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.live_update_overlay_track)).assertExists()
+        compose.onNodeWithText("4 min to Park Street").assertDoesNotExist()
+    }
+
+    @Test
+    fun statusCardHeadlineIsAHeadingThatMatchesTheLiveUpdate() {
+        setCard("Davis")
+
+        compose.onNodeWithText("4 min · 1 stop away").assert(isHeading)
+        compose.onNodeWithText("Red Line to Alewife").assertExists()
+    }
+
+    @Test
+    fun statusCardProgressTrackReportsItsRange() {
+        setCard("Davis")
+
+        val range =
+            compose
+                .onNode(
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+                    useUnmergedTree = true,
+                )
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(waitingState.progress.toFloat(), range.current, 0.001f)
+        assertEquals(0f..waitingState.progressMax.toFloat(), range.range)
+    }
+
+    @Test
+    fun statusCardWhileLoadingShowsAnIndeterminateTrack() {
+        setCard(destinationName = null, state = null)
+
+        compose
+            .onNode(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.ProgressBarRangeInfo,
+                    ProgressBarRangeInfo.Indeterminate,
                 ),
+                useUnmergedTree = true,
             )
+            .assertExists()
+    }
+
+    @Test
+    fun statusCardWhileLoadingStillHasAHeading() {
+        setCard(destinationName = null, state = null)
+
+        compose.onNodeWithText(string(R.string.live_update_placeholder_text)).assert(isHeading)
+        compose.onNodeWithText(string(R.string.live_update_card_choose_hint)).assertDoesNotExist()
+    }
+
+    @Test
+    fun clearDestinationIsAButtonThatNamesItsStop() {
+        var clears = 0
+        setCard("Davis", onClearDestination = { clears++ })
+
+        compose
+            .onNodeWithContentDescription(
+                string(R.string.live_update_card_clear_destination, "Davis"),
+            )
+            .assert(hasText(string(R.string.live_update_card_clear)))
+            .assert(hasRole(Role.Button))
+            .assertHasClickAction()
             .assertIsEnabled()
             .performClick()
         assertEquals(1, clears)
     }
 
     @Test
-    fun withoutDestinationTheSheetExplainsHowToPickOne() {
-        setSheet(destinationName = null)
+    fun withoutDestinationTheCardExplainsHowToPickOne() {
+        setCard(destinationName = null)
 
         compose
-            .onNodeWithText(string(R.string.live_update_sheet_choose_hint))
+            .onNodeWithText(string(R.string.live_update_card_choose_hint))
             .assert(hasNoRole)
             .assertHasNoClickAction()
-        compose
-            .onNodeWithText(string(R.string.live_update_sheet_clear_destination, "Davis"))
-            .assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.live_update_card_clear)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.live_update_card_stop)).assertExists()
     }
 
     @Test
-    fun stopButtonIsAnEnabledButton() {
+    fun stopTrackingIsAVisibleButton() {
         var stops = 0
-        setSheet("Davis", onStop = { stops++ })
+        setCard("Davis", onStop = { stops++ })
 
         compose
-            .onNodeWithText(string(R.string.live_update_sheet_stop))
+            .onNodeWithText(string(R.string.live_update_card_stop))
             .assert(hasRole(Role.Button))
+            .assertHasClickAction()
             .assertIsEnabled()
             .performClick()
         assertEquals(1, stops)
@@ -177,13 +309,20 @@ class LiveUpdateOverlayAccessibilityTest {
     @Test
     fun promotionSettingsRowIsAButton() {
         var opens = 0
-        setSheet(null, canPostPromoted = false, onOpenSettings = { opens++ })
+        setCard(null, canPostPromoted = false, onOpenSettings = { opens++ })
 
         compose
-            .onNodeWithText(string(R.string.live_update_sheet_enable))
+            .onNodeWithText(string(R.string.live_update_card_enable))
             .assert(hasRole(Role.Button))
             .performClick()
         assertEquals(1, opens)
+    }
+
+    @Test
+    fun promotionSettingsRowHidesWhenPromoted() {
+        setCard(null, canPostPromoted = true)
+
+        compose.onNodeWithText(string(R.string.live_update_card_enable)).assertDoesNotExist()
     }
 
     @Test

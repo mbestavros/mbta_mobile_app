@@ -68,23 +68,23 @@
 
     <string name="live_update_action_stop">Stop</string>
 
-    <string name="live_update_overlay_destination">To %1$s</string>
+    <!-- The tracked-trip bar's second line, when a tap opens the trip page to pick the destination. -->
     <string name="live_update_overlay_choose_destination">Choose destination</string>
-    <!-- The pill on the trip page, before a destination is chosen. -->
-    <string name="live_update_overlay_tap_stop">Tap a stop to choose your destination</string>
-    <string name="live_update_overlay_return">Return to trip tracking</string>
+    <!-- Read by screen readers as the tracked-trip bar's action: "double-tap to open trip tracking". -->
+    <string name="live_update_bar_open">Open trip tracking</string>
     <string name="live_update_overlay_track">Track this trip</string>
     <!-- Read by screen readers while trip tracking starts. -->
     <string name="live_update_overlay_starting">Starting trip tracking</string>
-    <string name="live_update_sheet_title">Trip tracking</string>
-    <string name="live_update_sheet_subtitle">%1$s to %2$s · from %3$s</string>
-    <!-- %1$s is the chosen destination stop. -->
-    <string name="live_update_sheet_clear_destination">Clear destination (%1$s)</string>
-    <string name="live_update_sheet_no_destination_detail">End the live update when the vehicle leaves %1$s</string>
-    <!-- In the tracking sheet, without a destination. -->
-    <string name="live_update_sheet_choose_hint">Tap a stop on the trip page to choose where you get off.</string>
-    <string name="live_update_sheet_stop">Stop tracking</string>
-    <string name="live_update_sheet_enable">Turn on Live Updates in settings</string>
+
+    <!-- The status card at the top of the fork's trip page. -->
+    <string name="live_update_card_clear">Clear destination</string>
+    <!-- Read by screen readers for the "Clear destination" button. %1$s is the chosen destination stop. -->
+    <string name="live_update_card_clear_destination">Clear destination (%1$s)</string>
+    <string name="live_update_card_choose_hint">Tap a stop to choose where you get off</string>
+    <string name="live_update_card_stop">Stop tracking</string>
+    <string name="live_update_card_enable">Turn on Live Updates in settings</string>
+    <string name="live_update_stopped">Stopped tracking</string>
+    <string name="live_update_undo">Undo</string>
 
     <!-- The menu for a tap on a stop of the tracked trip. -->
     <string name="live_update_stop_set_destination">Set as destination</string>

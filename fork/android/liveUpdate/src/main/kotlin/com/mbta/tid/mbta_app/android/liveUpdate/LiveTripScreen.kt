@@ -1,6 +1,11 @@
 package com.mbta.tid.mbta_app.android.liveUpdate
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,13 +16,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -41,6 +55,7 @@ import com.mbta.tid.mbta_app.android.alertDetails.AlertDetailsPage
 import com.mbta.tid.mbta_app.android.component.ChannelDebugView
 import com.mbta.tid.mbta_app.android.component.DragHandle
 import com.mbta.tid.mbta_app.android.component.ErrorBanner
+import com.mbta.tid.mbta_app.android.component.NavTextButton
 import com.mbta.tid.mbta_app.android.component.ScrollSeparatorColumn
 import com.mbta.tid.mbta_app.android.component.sheet.BottomSheetScaffold
 import com.mbta.tid.mbta_app.android.component.sheet.SheetValue
@@ -142,6 +157,13 @@ internal fun LiveTripRoute(
     if (!settingsLoaded) return
     val mapVM = if (hideMaps) null else rememberLiveTripMapViewModel()
 
+    // "Stop tracking" on the status card offers Undo. The scope is the page's, not the card's: the
+    // card leaves when tracking stops.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val stoppedMessage = stringResource(R.string.live_update_stopped)
+    val undoLabel = stringResource(R.string.live_update_undo)
+
     // A tap on a stop of the tracked trip, in the list or on the map, offers to get off there.
     // Other stops open their details, as upstream's trip page does.
     var stopAction by remember(request.tripId) { mutableStateOf<StopAction?>(null) }
@@ -165,7 +187,20 @@ internal fun LiveTripRoute(
                     LiveTripMap(filter, sheetPadding, alerts, tripDetailsVM, vm, onTapStop)
                 }
             },
-        pill = { LiveTripPill(request.tripId, controller) },
+        status = {
+            LiveTripStatus(request.tripId, controller) { stopped ->
+                snackbarScope.launch {
+                    val result =
+                        snackbarHostState.showSnackbar(
+                            stoppedMessage,
+                            actionLabel = undoLabel,
+                            duration = SnackbarDuration.Long,
+                        )
+                    if (result == SnackbarResult.ActionPerformed) controller.resume(stopped)
+                }
+            }
+        },
+        snackbarHost = { LiveTripSnackbarHost(snackbarHostState) },
     )
 
     stopAction?.let { action ->
@@ -181,6 +216,78 @@ internal fun LiveTripRoute(
             },
             onDismiss = { stopAction = null },
         )
+    }
+}
+
+/**
+ * The status card while [tripId] is tracked. It goes away if tracking stops or moves to another
+ * trip. [onStopped] gets the request that was tracked, so it can be tracked again.
+ */
+@Composable
+internal fun LiveTripStatus(
+    tripId: String,
+    controller: LiveUpdateController,
+    onStopped: (LiveUpdateRequest) -> Unit,
+) {
+    val session by controller.session.collectAsState()
+    val tracked = session?.takeIf { it.request.tripId == tripId }
+    var lastTracked by remember { mutableStateOf(tracked) }
+    if (tracked != null) SideEffect { lastTracked = tracked }
+    AnimatedVisibility(
+        visible = tracked != null,
+        enter =
+            fadeIn(ExpressiveMotion.defaultEffects()) +
+                expandVertically(ExpressiveMotion.defaultSpatial()),
+        exit =
+            fadeOut(ExpressiveMotion.fastEffects()) +
+                shrinkVertically(ExpressiveMotion.defaultEffects()),
+    ) {
+        val shown = tracked ?: lastTracked ?: return@AnimatedVisibility
+        LiveTripStatusCard(
+            shown,
+            onClearDestination = { controller.setDestination(null, null) },
+            onStop = {
+                controller.stop()
+                onStopped(shown.request)
+            },
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+    }
+}
+
+/**
+ * The page's snackbar ("Stopped tracking", Undo), styled as upstream's toasts are in
+ * [com.mbta.tid.mbta_app.android.component.BarAndToastScaffold].
+ */
+@Composable
+private fun LiveTripSnackbarHost(state: SnackbarHostState) {
+    SnackbarHost(state) { data ->
+        val fill3 = colorResource(R.color.fill3)
+        Snackbar(
+            modifier =
+                Modifier.padding(start = 8.dp, end = 8.dp, bottom = 16.dp).navigationBarsPadding(),
+            action =
+                data.visuals.actionLabel?.let { label ->
+                    {
+                        NavTextButton(
+                            label,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            colors =
+                                ButtonDefaults.buttonColors(
+                                    containerColor = colorResource(R.color.halo_inverse),
+                                    contentColor = fill3,
+                                ),
+                        ) {
+                            data.performAction()
+                        }
+                    }
+                },
+            shape = RoundedCornerShape(8.dp),
+            containerColor = colorResource(R.color.contrast),
+            contentColor = fill3,
+        ) {
+            Text(data.visuals.message, Modifier.padding(vertical = 8.dp), color = fill3)
+        }
     }
 }
 
@@ -259,7 +366,8 @@ internal fun LiveTripScreen(
     errorBannerViewModel: IErrorBannerViewModel = koinInject(),
     allAlerts: AlertsStreamDataResponse? = activityAlerts(),
     map: (@Composable (sheetPadding: PaddingValues, AlertsStreamDataResponse?) -> Unit)? = null,
-    pill: @Composable () -> Unit = {},
+    status: @Composable () -> Unit = {},
+    snackbarHost: @Composable () -> Unit = {},
 ) {
     val now by timer(updateInterval = 5.seconds)
     val global = getGlobalData(ErrorKey(setOf(SheetRoutes.TripDetails::class), "LiveTripScreen"))
@@ -337,6 +445,9 @@ internal fun LiveTripScreen(
                         )
                     }
                 }
+                // The tracked trip at a glance, outside the scrolling list, so it shows at every
+                // sheet height.
+                status()
                 ErrorBanner(errorBannerViewModel, Modifier.padding(bottom = 8.dp))
                 ChannelDebugView()
                 ScrollSeparatorColumn {
@@ -349,11 +460,7 @@ internal fun LiveTripScreen(
                         now = now,
                         routeAccents = accents,
                         isTripDetailsPage = true,
-                        // Room below the last stop for the pill.
-                        modifier =
-                            Modifier.padding(horizontal = 10.dp)
-                                .navigationBarsPadding()
-                                .padding(bottom = PILL_CLEARANCE),
+                        modifier = Modifier.padding(horizontal = 10.dp).navigationBarsPadding(),
                         tripDetailsVM = tripDetailsVM,
                     )
                 }
@@ -384,7 +491,7 @@ internal fun LiveTripScreen(
                 map(sheetPadding, allAlerts)
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter)) { pill() }
+        Box(Modifier.align(Alignment.BottomCenter)) { snackbarHost() }
     }
 
     modal?.let { current ->
@@ -420,8 +527,6 @@ internal fun LiveTripScreen(
         }
     }
 }
-
-private val PILL_CLEARANCE = 72.dp
 
 /**
  * The alerts MainActivity's ContentView, under the layer, subscribes to. The layer must not

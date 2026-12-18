@@ -56,9 +56,9 @@ import org.koin.compose.koinInject
 
 /**
  * The fork's trip page for the tracked trip, as a full-screen layer over MainActivity's UI. The
- * notification and the pill open it once the rider is aboard. Upstream has no deep link to its own
- * trip page, so the fork hosts upstream's trip view here instead of editing upstream (see
- * [LiveTripScreen]).
+ * notification and the tracked-trip bar open it once the rider is aboard. Upstream has no deep link
+ * to its own trip page, so the fork hosts upstream's trip view here instead of editing upstream
+ * (see [LiveTripScreen]).
  *
  * A layer in MainActivity, not an activity of its own: MainActivity's ContentView, under the layer,
  * already opens the app's socket, runs the error banner's checks, loads the Mapbox token and starts
