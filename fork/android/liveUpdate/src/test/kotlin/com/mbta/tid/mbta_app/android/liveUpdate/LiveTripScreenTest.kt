@@ -13,11 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -443,13 +439,18 @@ class LiveTripScreenTest {
     }
 
     @Test
-    fun `the trip page's status card offers to stop tracking and hands back the request`() {
+    fun `the trip page's status card menu offers to stop tracking and hands back the request`() {
         val stopped = mutableListOf<LiveUpdateRequest>()
         renderStatus(LiveUpdateSession(f.request)) { stopped += it }
 
+        // Stop tracking is in the card's ⋮ menu, not in plain view.
+        compose.onNodeWithText(string(R.string.live_update_card_stop)).assertDoesNotExist()
+        compose
+            .onNodeWithContentDescription(string(R.string.live_update_card_options))
+            .assertHasClickAction()
+            .performClick()
         compose
             .onNodeWithText(string(R.string.live_update_card_stop))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assertHasClickAction()
             .assertIsEnabled()
             .performClick()
@@ -462,7 +463,9 @@ class LiveTripScreenTest {
     fun `the trip page has no status card once another trip is tracked`() {
         renderStatus(LiveUpdateSession(f.request.copy(tripId = "other")))
 
-        compose.onNodeWithText(string(R.string.live_update_card_stop)).assertDoesNotExist()
+        compose
+            .onNodeWithContentDescription(string(R.string.live_update_card_options))
+            .assertDoesNotExist()
     }
 
     @Test

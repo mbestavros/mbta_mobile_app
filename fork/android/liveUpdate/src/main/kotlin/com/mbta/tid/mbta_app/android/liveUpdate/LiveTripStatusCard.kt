@@ -18,22 +18,23 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.progressSemantics
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonColors
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,12 +63,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.android.util.Typography
-import com.mbta.tid.mbta_app.android.util.contrast
 import com.mbta.tid.mbta_app.android.util.modifiers.haloContainer
 
 /**
@@ -107,6 +109,11 @@ internal fun LiveTripStatusCard(
  * The status card's content. [state] is null while the trip loads. [destinationName] is null when
  * there is no destination.
  *
+ * The page around it already shows the route, the direction, the next stop, crowding and each
+ * stop's time, so the card shows only what's new: big numbers from
+ * [LiveUpdateTextFormatter.cardSummary] and the journey's progress. Clear destination and Stop
+ * tracking are used rarely, so they sit in a ⋮ menu ([OptionsMenu]).
+ *
  * The page behind it is the route color, so the card is white like upstream's trip list cards, with
  * larger corners and type that mark it as the page's hero. Route color is the accent: the progress
  * track and its tracker. No key blue: it clashes with the route color around it.
@@ -123,7 +130,7 @@ internal fun LiveTripStatusCardContent(
 ) {
     val context = LocalContext.current
     val strings = remember(context) { ContextStringLookup(context) }
-    val text = state?.let { LiveUpdateTextFormatter.format(it, strings) }
+    val summary = state?.let { LiveUpdateTextFormatter.cardSummary(it, strings) }
     Column(
         modifier
             .fillMaxWidth()
@@ -132,37 +139,137 @@ internal fun LiveTripStatusCardContent(
                 backgroundColor = colorResource(R.color.fill3),
                 borderRadius = CARD_CORNER_RADIUS,
             )
-            // Rows that come and go (the hint, the warning, Clear) spring the card to its height.
+            // Rows that come and go (the hint, the warning, a stat) spring the card to its height.
             .animateContentSize(ExpressiveMotion.defaultSpatial())
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Headline(text?.title ?: stringResource(R.string.live_update_placeholder_text))
-            text?.subText?.let {
+        Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.weight(1f).padding(top = 4.dp)) {
+                val stats = summary?.stats.orEmpty()
+                if (stats.isEmpty()) {
+                    RollingText(
+                        summary?.message ?: stringResource(R.string.live_update_placeholder_text),
+                        Typography.title3Semibold,
+                        Modifier.semantics { heading() },
+                    )
+                } else {
+                    Stats(stats)
+                }
+            }
+            OptionsMenu(destinationName, onClearDestination, onStop)
+        }
+        // Under the numbers: the progress track, the destination hint and the settings nudge. The
+        // ⋮ button's row has less end padding, so these add their own.
+        Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TripProgressTrack(state)
+            if (destinationName == null && state != null) {
                 Text(
-                    it,
-                    style = Typography.subheadlineSemibold,
-                    color = colorResource(R.color.text),
+                    stringResource(R.string.live_update_card_choose_hint),
+                    style = Typography.footnote,
+                    color = secondaryTextColor(),
                 )
             }
-            text?.text?.let {
-                Text(it, style = Typography.subheadline, color = secondaryTextColor())
+            if (!canPostPromoted) {
+                WarningRow(stringResource(R.string.live_update_card_enable), onOpenSettings)
             }
         }
-        TripProgressTrack(state)
-        if (destinationName == null && state != null) {
-            Text(
-                stringResource(R.string.live_update_card_choose_hint),
-                style = Typography.footnote,
-                color = secondaryTextColor(),
+    }
+}
+
+/**
+ * The card's big numbers, side by side, wrapping at large font sizes. The first is the most
+ * important (the countdown), so it's larger, it's the card's heading, and a new value rolls into
+ * place. Each number and its label read as one item to screen readers.
+ */
+@Composable
+private fun Stats(stats: List<CardStat>) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        stats.forEachIndexed { index, stat ->
+            val first = index == 0
+            Column(
+                Modifier.widthIn(max = STAT_MAX_WIDTH).semantics(mergeDescendants = true) {
+                    if (first) heading()
+                },
+            ) {
+                RollingText(
+                    stat.value,
+                    if (first) Typography.title1Bold else Typography.title2Bold,
+                )
+                Text(
+                    stat.label,
+                    style = Typography.footnote,
+                    color = secondaryTextColor(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The card's rarely used actions, behind a ⋮ button: Clear destination (with a destination) and
+ * Stop tracking, which offers Undo.
+ */
+@Composable
+private fun OptionsMenu(
+    destinationName: String?,
+    onClearDestination: () -> Unit,
+    onStop: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val textColor = colorResource(R.color.text)
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                painterResource(R.drawable.more),
+                contentDescription = stringResource(R.string.live_update_card_options),
+                tint = textColor,
             )
         }
-        if (!canPostPromoted) {
-            WarningRow(stringResource(R.string.live_update_card_enable), onOpenSettings)
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(CARD_CORNER_RADIUS),
+            containerColor = colorResource(R.color.fill3),
+        ) {
+            if (destinationName != null) {
+                // The visible label stays short. Screen readers also hear which stop it clears.
+                val description =
+                    stringResource(R.string.live_update_card_clear_destination, destinationName)
+                MenuItem(
+                    stringResource(R.string.live_update_card_clear),
+                    textColor,
+                    Modifier.semantics { contentDescription = description },
+                ) {
+                    expanded = false
+                    onClearDestination()
+                }
+            }
+            MenuItem(stringResource(R.string.live_update_card_stop), textColor) {
+                expanded = false
+                onStop()
+            }
         }
-        Actions(destinationName, onClearDestination, onStop)
     }
+}
+
+@Composable
+private fun MenuItem(
+    label: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(label, style = Typography.body, color = color) },
+        onClick = onClick,
+        modifier = modifier,
+    )
 }
 
 /**
@@ -180,13 +287,13 @@ private val TRACK_GAP = 4.dp
 private val POINT_RADIUS = 5.dp
 private val TRACKER_SIZE = 26.dp
 private val TRACKER_ICON_SIZE = 14.dp
-private val ACTION_HEIGHT = 40.dp
+private val STAT_MAX_WIDTH = 180.dp
 
-/** The headline. A new one rolls up into place, so the countdown visibly ticks. */
+/** Text that rolls a new value up into place, so the countdown visibly ticks. */
 @Composable
-private fun Headline(title: String) {
+private fun RollingText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
     AnimatedContent(
-        title,
+        text,
         modifier = Modifier.clipToBounds(),
         transitionSpec = {
             (slideInVertically(ExpressiveMotion.fastSpatial()) { it } +
@@ -195,14 +302,9 @@ private fun Headline(title: String) {
                         fadeOut(ExpressiveMotion.fastEffects()))
                 .using(SizeTransform(clip = false) { _, _ -> ExpressiveMotion.defaultSpatial() })
         },
-        label = "cardTitle",
+        label = "cardRollingText",
     ) { shown ->
-        Text(
-            shown,
-            style = Typography.title3Semibold,
-            color = colorResource(R.color.text),
-            modifier = Modifier.semantics { heading() },
-        )
+        Text(shown, style = style, color = colorResource(R.color.text), modifier = modifier)
     }
 }
 
@@ -304,62 +406,6 @@ private fun TripProgressTrack(state: LiveUpdateState?) {
                 }
             }
         }
-    }
-}
-
-/**
- * The card's actions, in plain view. "Stop tracking" offers Undo, so it needs no confirmation and
- * no overflow menu. It is upstream's dark contrast pill. "Clear destination" is the quieter tonal
- * pill. Both square off a little while pressed. The row wraps at large font sizes.
- */
-@Composable
-private fun Actions(destinationName: String?, onClearDestination: () -> Unit, onStop: () -> Unit) {
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (destinationName != null) {
-            // The visible label stays short. Screen readers also hear which stop it clears.
-            val description =
-                stringResource(R.string.live_update_card_clear_destination, destinationName)
-            ActionPill(
-                stringResource(R.string.live_update_card_clear),
-                ButtonDefaults.buttonColors(
-                    containerColor = colorResource(R.color.fill1),
-                    contentColor = colorResource(R.color.text),
-                ),
-                onClearDestination,
-                Modifier.semantics { contentDescription = description },
-            )
-        }
-        ActionPill(
-            stringResource(R.string.live_update_card_stop),
-            ButtonDefaults.contrast(),
-            onStop,
-        )
-    }
-}
-
-/** A stadium button that squares off a little while pressed. */
-@Composable
-private fun ActionPill(
-    label: String,
-    colors: ButtonColors,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = ACTION_HEIGHT).pressScale(interactionSource),
-        shape = pressMorphShape(interactionSource),
-        colors = colors,
-        contentPadding = PaddingValues(horizontal = 18.dp),
-        interactionSource = interactionSource,
-    ) {
-        Text(label, style = Typography.calloutSemibold, maxLines = 1)
     }
 }
 

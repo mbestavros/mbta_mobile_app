@@ -230,3 +230,19 @@ controls now follow Material 3 Expressive in upstream's colors:
   fades; the pill's `animateContentSize` alone springs its size, so two size animations no longer
   chase each other. The title roll clips only top and bottom, so the old title isn't cut at the
   new title's width while it rolls out.
+
+## Revision 3 (2026-12-18): a focused card
+- **Only new facts.** The card repeated the page: the header has the route and direction,
+  upstream's vehicle row the next stop and crowding, the stop list the boarding stop and every
+  stop's time. It now shows big numbers from `LiveUpdateTextFormatter.cardSummary`, with labels
+  that change by stage, above the progress track:
+  - Waiting, no destination: the countdown ("until boarding") and the stops away.
+  - Waiting, with destination: the countdown, the arrival clock ("arrive at X") and the ride.
+  - Riding: the countdown ("to X"), the arrival clock and the stops left.
+  - Finished or without predictions: one line in their place.
+  The first number is larger, the card's heading, and rolls on change. Each number reads with its
+  label as one item to screen readers. The notification keeps `format`.
+- **Actions behind ⋮.** "Clear destination" and "Stop tracking" are rarely used, so they moved to
+  a ⋮ menu in the card's corner ("Tracking options"). Tapping the current destination stop also
+  offers "Clear destination" in its sheet, whose buttons use upstream's contrast colors instead of
+  key blue.

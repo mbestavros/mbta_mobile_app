@@ -168,11 +168,17 @@ internal fun LiveTripRoute(
     // Other stops open their details, as upstream's trip page does.
     var stopAction by remember(request.tripId) { mutableStateOf<StopAction?>(null) }
     val onTapStop: (String) -> Unit = { stationId ->
-        val choice =
-            controller.session.value
-                ?.takeIf { it.request.tripId == request.tripId }
-                ?.let { destinationFor(stationId, it) }
-        if (choice != null) stopAction = StopAction(stationId, choice) else onOpenStop(stationId)
+        val session = controller.session.value?.takeIf { it.request.tripId == request.tripId }
+        val choice = session?.let { destinationFor(stationId, it) }
+        if (choice != null) {
+            val tracked = session.request
+            val isDestination =
+                choice.stopId == tracked.destinationStopId &&
+                    choice.stopSequence == tracked.destinationStopSequence
+            stopAction = StopAction(stationId, choice, isDestination)
+        } else {
+            onOpenStop(stationId)
+        }
     }
 
     LiveTripScreen(
@@ -206,9 +212,14 @@ internal fun LiveTripRoute(
     stopAction?.let { action ->
         StopActionSheet(
             action.choice.name,
+            isDestination = action.isDestination,
             onSetDestination = {
                 stopAction = null
                 controller.setDestination(action.choice.stopId, action.choice.stopSequence)
+            },
+            onClearDestination = {
+                stopAction = null
+                controller.setDestination(null, null)
             },
             onOpenDetails = {
                 stopAction = null
@@ -291,8 +302,15 @@ private fun LiveTripSnackbarHost(state: SnackbarHostState) {
     }
 }
 
-/** A tapped stop of the tracked trip, and the destination it would be. */
-private data class StopAction(val stationId: String, val choice: DestinationChoice)
+/**
+ * A tapped stop of the tracked trip, and the destination it would be. [isDestination] is true when
+ * it already is the destination, so its sheet offers to clear it.
+ */
+private data class StopAction(
+    val stationId: String,
+    val choice: DestinationChoice,
+    val isDestination: Boolean,
+)
 
 /**
  * This page's own trip view models. Upstream's are Koin singletons, which MainActivity's trip page

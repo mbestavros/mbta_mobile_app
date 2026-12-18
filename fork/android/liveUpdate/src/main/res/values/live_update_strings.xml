@@ -83,6 +83,36 @@
     <string name="live_update_card_choose_hint">Tap a stop to choose where you get off</string>
     <string name="live_update_card_stop">Stop tracking</string>
     <string name="live_update_card_enable">Turn on Live Updates in settings</string>
+    <!-- Read by screen readers for the card's ⋮ button, which holds Clear destination and Stop tracking. -->
+    <string name="live_update_card_options">Tracking options</string>
+    <!-- Labels under the card's big numbers, such as "6 min" over "until boarding". -->
+    <string name="live_update_stat_until_boarding">until boarding</string>
+    <!-- %1$s is the destination stop. Under the arrival time there, such as "12:34 AM". -->
+    <string name="live_update_stat_arrive_at">arrive at %1$s</string>
+    <!-- Under the time on board, such as "20 min". -->
+    <string name="live_update_stat_ride">ride</string>
+    <!-- Under a number of stops, such as "5". -->
+    <plurals name="live_update_stat_stops_away">
+        <item quantity="one">stop away</item>
+        <item quantity="other">stops away</item>
+    </plurals>
+    <!-- %1$s is the destination stop. Under the time left to it, such as "12 min". -->
+    <string name="live_update_stat_to">to %1$s</string>
+    <!-- %1$s is the destination stop. Under "Arriving now". -->
+    <string name="live_update_stat_at">at %1$s</string>
+    <!-- Under the arrival clock time while riding, such as "12:34 AM". -->
+    <string name="live_update_stat_arrival">arrival</string>
+    <!-- Under a number of stops left to ride, such as "3". -->
+    <plurals name="live_update_stat_stops_left">
+        <item quantity="one">stop left</item>
+        <item quantity="other">stops left</item>
+    </plurals>
+    <!-- Under a boarding clock time, such as "10:45 PM", when there is no countdown yet. -->
+    <string name="live_update_stat_boarding">boarding</string>
+    <!-- A time on board of an hour or more. %1$d is hours, %2$d is minutes. -->
+    <string name="live_update_stat_hours">%1$d hr %2$d min</string>
+    <!-- A number of stops, such as "3". -->
+    <string name="live_update_stat_count">%1$d</string>
     <string name="live_update_stopped">Stopped tracking</string>
     <string name="live_update_undo">Undo</string>
 

@@ -50,6 +50,15 @@ class LiveUpdateTextTest {
                 R.string.crowding_crowded to "Crowded",
                 R.string.live_update_placeholder_text to "Finding your trip…",
                 R.string.live_update_overlay_choose_destination to "Choose destination",
+                R.string.live_update_stat_until_boarding to "until boarding",
+                R.string.live_update_stat_arrive_at to "arrive at %1\$s",
+                R.string.live_update_stat_ride to "ride",
+                R.string.live_update_stat_to to "to %1\$s",
+                R.string.live_update_stat_at to "at %1\$s",
+                R.string.live_update_stat_arrival to "arrival",
+                R.string.live_update_stat_boarding to "boarding",
+                R.string.live_update_stat_hours to "%1\$d hr %2\$d min",
+                R.string.live_update_stat_count to "%1\$d",
             )
 
         private val plurals =
@@ -57,6 +66,8 @@ class LiveUpdateTextTest {
                 R.plurals.live_update_stops_away to ("%1\$d stop away" to "%1\$d stops away"),
                 R.plurals.live_update_stops_to to ("%1\$d stop to %2\$s" to "%1\$d stops to %2\$s"),
                 R.plurals.live_update_chip_stops to ("%1\$d stop" to "%1\$d stops"),
+                R.plurals.live_update_stat_stops_away to ("stop away" to "stops away"),
+                R.plurals.live_update_stat_stops_left to ("stop left" to "stops left"),
             )
 
         override fun string(id: Int, vararg args: Any): String = strings.getValue(id).format(*args)
@@ -167,6 +178,102 @@ class LiveUpdateTextTest {
     @Test
     fun `waiting without predictions or a vehicle`() {
         assertEquals("Waiting for predictions", text(f.snapshot(null)).title)
+    }
+
+    // The trip page card's numbers
+
+    private fun stats(state: LiveUpdateState) =
+        LiveUpdateTextFormatter.cardSummary(state, strings).stats.map { it.value to it.label }
+
+    @Test
+    fun `card while waiting without a destination counts down and counts stops`() {
+        val state = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
+
+        assertEquals(listOf("4 min" to "until boarding", "1" to "stop away"), stats(state))
+        assertNull(LiveUpdateTextFormatter.cardSummary(state, strings).message)
+    }
+
+    @Test
+    fun `card while waiting with a destination adds the arrival and the ride`() {
+        val state =
+            state(
+                f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes, 50 to 12.minutes)),
+                f.requestWithDestination,
+            )
+
+        assertEquals(
+            listOf("4 min" to "until boarding", "9:30 AM" to "arrive at E", "8 min" to "ride"),
+            stats(state),
+        )
+    }
+
+    @Test
+    fun `card leaves out the route, direction, crowding and next stop the page shows`() {
+        val state =
+            state(
+                f.snapshot(
+                    f.vehicle(InTransitTo, 20, occupancy = OccupancyStatus.ManySeatsAvailable),
+                    mapOf(30 to 4.minutes),
+                ),
+            )
+        val shown = stats(state).flatMap { listOf(it.first, it.second) }.joinToString()
+
+        for (repeated in listOf("Red Line", "Alewife", "Not crowded", "Next")) {
+            assertTrue("$repeated in $shown", repeated !in shown)
+        }
+    }
+
+    @Test
+    fun `card while boarding names the stop instead of counting down`() {
+        val state = state(f.snapshot(f.vehicle(StoppedAt, 30)))
+
+        assertEquals(listOf("Boarding now" to "at C"), stats(state))
+    }
+
+    @Test
+    fun `card with only a clock time says when boarding is`() {
+        val state = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 90.minutes)))
+
+        assertEquals("9:30 AM" to "boarding", stats(state).first())
+    }
+
+    @Test
+    fun `card while riding counts down to the destination, then the arrival and stops left`() {
+        assertEquals(
+            listOf("3 min" to "to E", "9:30 AM" to "arrival", "2" to "stops left"),
+            stats(riding(40, 3.minutes)),
+        )
+    }
+
+    @Test
+    fun `card shows an hour-long ride in hours and minutes`() {
+        val state =
+            state(
+                    f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)),
+                    f.requestWithDestination,
+                )
+                .copy(rideDuration = 75.minutes)
+
+        assertEquals("1 hr 15 min" to "ride", stats(state).last())
+    }
+
+    @Test
+    fun `card without any numbers says it is waiting`() {
+        val summary = LiveUpdateTextFormatter.cardSummary(state(f.snapshot(null)), strings)
+
+        assertEquals(emptyList<CardStat>(), summary.stats)
+        assertEquals("Waiting for predictions", summary.message)
+    }
+
+    @Test
+    fun `card when finished shows why, without numbers`() {
+        val state =
+            state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
+                .copy(phase = LiveUpdatePhase.Finished(FinishReason.TripEnded))
+        val summary = LiveUpdateTextFormatter.cardSummary(state, strings)
+
+        assertEquals(emptyList<CardStat>(), summary.stats)
+        assertEquals("Trip complete", summary.message)
     }
 
     // Riding

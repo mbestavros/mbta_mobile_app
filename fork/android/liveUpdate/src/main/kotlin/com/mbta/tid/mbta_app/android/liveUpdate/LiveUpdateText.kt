@@ -42,6 +42,12 @@ data class LiveUpdateText(
     val subText: String? = null,
 )
 
+/** One of the trip page card's big numbers: [value] ("6 min") over [label] ("until boarding"). */
+data class CardStat(val value: String, val label: String)
+
+/** The trip page card's numbers, or a [message] in their place when there are none. */
+data class CardSummary(val stats: List<CardStat>, val message: String?)
+
 object LiveUpdateTextFormatter {
     /** The status chip shows its text in full only up to 7 characters. */
     const val MAX_CHIP_LENGTH = 7
@@ -289,6 +295,118 @@ object LiveUpdateTextFormatter {
             is LiveUpdateLabel.ClockTime -> null
             LiveUpdateLabel.Unknown -> null
         }?.takeIf { it.length <= MAX_CHIP_LENGTH }
+
+    /**
+     * The trip page card's big numbers. The page already shows the route, the direction, the next
+     * stop, crowding and each stop's clock time, so the card keeps only what it doesn't: the
+     * countdown, the arrival at the destination, the time on board or the stops left. With no
+     * numbers to show (finished, or no predictions yet), [CardSummary.message] says why.
+     */
+    fun cardSummary(state: LiveUpdateState, strings: StringLookup): CardSummary {
+        val phase = state.phase
+        if (phase is LiveUpdatePhase.Finished) {
+            return CardSummary(emptyList(), finishedText(phase.reason, state, strings))
+        }
+        val stats =
+            if (phase == LiveUpdatePhase.Riding) ridingStats(state, strings)
+            else waitingStats(state, strings)
+        return if (stats.isEmpty()) {
+            CardSummary(emptyList(), strings.string(R.string.live_update_wait_unknown))
+        } else {
+            CardSummary(stats, null)
+        }
+    }
+
+    private fun waitingStats(state: LiveUpdateState, strings: StringLookup): List<CardStat> {
+        val label = state.label
+        val countdown =
+            shortTime(label, strings)?.let { time ->
+                val under =
+                    when (label) {
+                        LiveUpdateLabel.Boarding,
+                        LiveUpdateLabel.Arriving ->
+                            strings.string(R.string.live_update_stat_at, state.boardingStopName)
+                        is LiveUpdateLabel.ClockTime ->
+                            strings.string(R.string.live_update_stat_boarding)
+                        else -> strings.string(R.string.live_update_stat_until_boarding)
+                    }
+                CardStat(time, under)
+            }
+        val destination = state.destinationStopName
+        if (destination == null) {
+            val stopsAway =
+                state.stopsAway?.takeIf {
+                    it > 0 && label != LiveUpdateLabel.Boarding && label != LiveUpdateLabel.Arriving
+                }
+            return listOfNotNull(
+                countdown,
+                stopsAway?.let {
+                    CardStat(
+                        strings.string(R.string.live_update_stat_count, it),
+                        strings.plural(R.plurals.live_update_stat_stops_away, it),
+                    )
+                },
+            )
+        }
+        return listOfNotNull(
+            countdown,
+            state.destinationArrival?.let {
+                CardStat(
+                    strings.clockTime(it),
+                    strings.string(R.string.live_update_stat_arrive_at, destination),
+                )
+            },
+            state.rideDuration?.let {
+                CardStat(durationValue(it, strings), strings.string(R.string.live_update_stat_ride))
+            },
+        )
+    }
+
+    private fun ridingStats(state: LiveUpdateState, strings: StringLookup): List<CardStat> {
+        val destination = state.destinationStopName ?: state.targetStopName
+        val label = state.label
+        val countdown =
+            shortTime(label, strings)?.let { time ->
+                val under =
+                    if (label == LiveUpdateLabel.Arriving || label is LiveUpdateLabel.ClockTime) {
+                        strings.string(R.string.live_update_stat_at, destination)
+                    } else {
+                        strings.string(R.string.live_update_stat_to, destination)
+                    }
+                CardStat(time, under)
+            }
+        // A clock-time countdown already is the arrival time.
+        val arrival =
+            state.destinationArrival
+                ?.takeIf {
+                    label !is LiveUpdateLabel.ClockTime && label != LiveUpdateLabel.Arriving
+                }
+                ?.let {
+                    CardStat(
+                        strings.clockTime(it),
+                        strings.string(R.string.live_update_stat_arrival),
+                    )
+                }
+        val stopsLeft =
+            state.stopsLeft
+                ?.takeIf { label != LiveUpdateLabel.Arriving }
+                ?.let {
+                    CardStat(
+                        strings.string(R.string.live_update_stat_count, it),
+                        strings.plural(R.plurals.live_update_stat_stops_left, it),
+                    )
+                }
+        return listOfNotNull(countdown, arrival, stopsLeft)
+    }
+
+    private fun durationValue(duration: kotlin.time.Duration, strings: StringLookup): String {
+        val totalMinutes = duration.inWholeMinutes.toInt().coerceAtLeast(1)
+        return if (totalMinutes < 60) {
+            strings.string(R.string.live_update_short_minutes, totalMinutes)
+        } else {
+            strings.string(R.string.live_update_stat_hours, totalMinutes / 60, totalMinutes % 60)
+        }
+    }
 
     private fun finishedText(
         reason: FinishReason,

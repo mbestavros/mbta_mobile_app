@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.android.util.Typography
+import com.mbta.tid.mbta_app.android.util.contrast
 import com.mbta.tid.mbta_app.android.util.formattedTime
 import com.mbta.tid.mbta_app.model.Vehicle
 
@@ -86,7 +87,9 @@ internal fun destinationFor(stationId: String, session: LiveUpdateSession): Dest
 @Composable
 internal fun StopActionSheet(
     stopName: String,
+    isDestination: Boolean,
     onSetDestination: () -> Unit,
+    onClearDestination: () -> Unit,
     onOpenDetails: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -96,14 +99,22 @@ internal fun StopActionSheet(
         containerColor = colorResource(R.color.fill2),
         contentColor = colorResource(R.color.text),
     ) {
-        StopActionContent(stopName, onSetDestination, onOpenDetails)
+        StopActionContent(
+            stopName,
+            isDestination,
+            onSetDestination,
+            onClearDestination,
+            onOpenDetails,
+        )
     }
 }
 
 @Composable
 internal fun StopActionContent(
     stopName: String,
+    isDestination: Boolean,
     onSetDestination: () -> Unit,
+    onClearDestination: () -> Unit,
     onOpenDetails: () -> Unit,
 ) {
     Column(
@@ -115,18 +126,19 @@ internal fun StopActionContent(
             style = Typography.headlineSemibold,
             modifier = Modifier.semantics { heading() },
         )
+        // The tracked destination offers to clear it; other stops offer to become it. Upstream's
+        // contrast colors, not key blue, which clashes with the route-colored page.
         Button(
-            onClick = onSetDestination,
+            onClick = if (isDestination) onClearDestination else onSetDestination,
             modifier = Modifier.fillMaxWidth().heightIn(min = 45.dp),
             shape = RoundedCornerShape(8.dp),
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = colorResource(R.color.key),
-                    contentColor = colorResource(R.color.fill3),
-                ),
+            colors = ButtonDefaults.contrast(),
         ) {
             Text(
-                stringResource(R.string.live_update_stop_set_destination),
+                stringResource(
+                    if (isDestination) R.string.live_update_card_clear
+                    else R.string.live_update_stop_set_destination,
+                ),
                 style = Typography.bodySemibold,
             )
         }
@@ -134,7 +146,8 @@ internal fun StopActionContent(
             onClick = onOpenDetails,
             modifier = Modifier.fillMaxWidth().heightIn(min = 45.dp),
             shape = RoundedCornerShape(8.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorResource(R.color.key)),
+            colors =
+                ButtonDefaults.outlinedButtonColors(contentColor = colorResource(R.color.text)),
         ) {
             Text(stringResource(R.string.live_update_stop_details), style = Typography.body)
         }

@@ -217,14 +217,6 @@ class LiveUpdateOverlayAccessibilityTest {
     }
 
     @Test
-    fun statusCardHeadlineIsAHeadingThatMatchesTheLiveUpdate() {
-        setCard("Davis")
-
-        compose.onNodeWithText("4 min · 1 stop away").assert(isHeading)
-        compose.onNodeWithText("Red Line to Alewife").assertExists()
-    }
-
-    @Test
     fun statusCardProgressTrackReportsItsRange() {
         setCard("Davis")
 
@@ -263,17 +255,59 @@ class LiveUpdateOverlayAccessibilityTest {
         compose.onNodeWithText(string(R.string.live_update_card_choose_hint)).assertDoesNotExist()
     }
 
+    private fun openOptions() {
+        compose
+            .onNodeWithContentDescription(string(R.string.live_update_card_options))
+            .assert(hasRole(Role.Button))
+            .assertHasClickAction()
+            .assertIsEnabled()
+            .performClick()
+    }
+
     @Test
-    fun clearDestinationIsAButtonThatNamesItsStop() {
+    fun cardActionsWaitBehindTheOptionsButton() {
+        setCard("Davis")
+
+        compose.onNodeWithText(string(R.string.live_update_card_stop)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.live_update_card_clear)).assertDoesNotExist()
+        openOptions()
+        compose.onNodeWithText(string(R.string.live_update_card_stop)).assertExists()
+        compose.onNodeWithText(string(R.string.live_update_card_clear)).assertExists()
+    }
+
+    @Test
+    fun cardStatsReadAsOneItemEachAndTheFirstIsTheHeading() {
+        setCard(destinationName = null)
+
+        // "4 min" over "until boarding", then "1" over "stop away".
+        compose
+            .onNode(hasText("4 min") and hasText(string(R.string.live_update_stat_until_boarding)))
+            .assert(isHeading)
+        compose
+            .onNode(hasText("1") and hasText("stop away"))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
+    }
+
+    @Test
+    fun cardLeavesOutWhatThePageAlreadyShows() {
+        setCard(destinationName = null)
+
+        // The route and direction are in the page header, the boarding stop in the stop list.
+        compose.onNodeWithText("Red Line", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Alewife", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun clearDestinationIsAMenuItemThatNamesItsStop() {
         var clears = 0
         setCard("Davis", onClearDestination = { clears++ })
+        openOptions()
 
         compose
             .onNodeWithContentDescription(
                 string(R.string.live_update_card_clear_destination, "Davis"),
             )
             .assert(hasText(string(R.string.live_update_card_clear)))
-            .assert(hasRole(Role.Button))
             .assertHasClickAction()
             .assertIsEnabled()
             .performClick()
@@ -288,18 +322,19 @@ class LiveUpdateOverlayAccessibilityTest {
             .onNodeWithText(string(R.string.live_update_card_choose_hint))
             .assert(hasNoRole)
             .assertHasNoClickAction()
+        openOptions()
         compose.onNodeWithText(string(R.string.live_update_card_clear)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.live_update_card_stop)).assertExists()
     }
 
     @Test
-    fun stopTrackingIsAVisibleButton() {
+    fun stopTrackingIsAMenuItem() {
         var stops = 0
         setCard("Davis", onStop = { stops++ })
+        openOptions()
 
         compose
             .onNodeWithText(string(R.string.live_update_card_stop))
-            .assert(hasRole(Role.Button))
             .assertHasClickAction()
             .assertIsEnabled()
             .performClick()
@@ -330,7 +365,9 @@ class LiveUpdateOverlayAccessibilityTest {
         var getOffs = 0
         var details = 0
         compose.setContent {
-            MyApplicationTheme { StopActionContent("Davis", { getOffs++ }, { details++ }) }
+            MyApplicationTheme {
+                StopActionContent("Davis", false, { getOffs++ }, {}, { details++ })
+            }
         }
 
         compose.onNodeWithText("Davis").assert(isHeading)
@@ -346,6 +383,24 @@ class LiveUpdateOverlayAccessibilityTest {
             .assertIsEnabled()
             .performClick()
         assertEquals(1, details)
+    }
+
+    @Test
+    fun destinationStopsMenuOffersToClearIt() {
+        var clears = 0
+        compose.setContent {
+            MyApplicationTheme { StopActionContent("Davis", true, {}, { clears++ }, {}) }
+        }
+
+        compose
+            .onNodeWithText(string(R.string.live_update_stop_set_destination))
+            .assertDoesNotExist()
+        compose
+            .onNodeWithText(string(R.string.live_update_card_clear))
+            .assert(hasRole(Role.Button))
+            .assertIsEnabled()
+            .performClick()
+        assertEquals(1, clears)
     }
 
     private fun setSwitchDialog(

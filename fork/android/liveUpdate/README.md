@@ -22,14 +22,16 @@ notification with a progress bar.
   - On other screens, and on stop details once you are on the vehicle, a tap returns to the trip.
     TalkBack reads what a tap does ("Open trip tracking" or "Choose destination").
 - On the fork's trip page, a status card sits under the header, outside the scrolling list, so it
-  shows at every sheet height. It says what the Live Update says (`LiveUpdateTextFormatter.format`),
-  with the same progress bar (the notification's segments and points, and the vehicle's mode icon
-  as the tracker), and "Tap a stop to choose where you get off" without a destination.
-  Tap a later stop in upstream's list, or its pin on the map: a menu offers "Set as destination"
-  and "View stop details". After you board, the Live Update shows the time until you arrive. The
-  card's buttons are "Clear destination" (with a destination) and "Stop tracking". "Stop tracking"
-  shows a snackbar with Undo, which tracks the same trip and destination again. The page has no
-  bar.
+  shows at every sheet height. It shows only what the page doesn't already show (the header has
+  the route and direction, the vehicle row the next stop and crowding, the list each stop's time):
+  big numbers from `LiveUpdateTextFormatter.cardSummary` (the countdown, the arrival at the
+  destination, the ride or the stops left), the notification's progress bar (its segments and
+  points, and the vehicle's mode icon as the tracker), and "Tap a stop to choose where you get off"
+  without a destination. Tap a later stop in upstream's list, or its pin on the map: a menu offers
+  "Set as destination" (or "Clear destination" on the current destination) and "View stop
+  details". The card's ⋮ button holds "Clear destination" (with a destination) and "Stop
+  tracking". "Stop tracking" shows a snackbar with Undo, which tracks the same trip and
+  destination again. The page has no bar.
 - The bar and the notification open the page for where you are:
   - While you wait for the vehicle, they open stop details for the boarding station with the trip
     selected, so you can also see other departures.
@@ -49,9 +51,9 @@ notification with a progress bar.
   - Both pills are filled with their route's colors, with the route's text color on top, like the
     route headers of upstream's pages. No key blue: it clashes with the route-colored app.
   - The status card is white, like upstream's trip list cards on the route-colored page, with
-    16 dp corners and larger type to mark it as the page's hero. Its buttons are a tonal pill
-    ("Clear destination") and upstream's dark contrast pill ("Stop tracking"). The Undo snackbar is
-    styled like upstream's toasts.
+    16 dp corners and big numbers to mark it as the page's hero. Its rarely used actions are in a
+    ⋮ menu. The stop sheet uses upstream's contrast button. The Undo snackbar is styled like
+    upstream's toasts.
   - Motion uses Material 3 Expressive's springs (`ExpressiveMotion`, copied because upstream's
     Material 3 1.4.0 keeps them internal). The pills spring in and morph their width between
     states. A new title rolls up into place, so the countdown visibly ticks. The tracker glides
@@ -66,7 +68,7 @@ notification with a progress bar.
   data comes in 2 minutes, the Live Update ends with "No data for this trip".
 - Without a destination, the Live Update ends when the vehicle leaves your stop. With a destination,
   it ends when the vehicle arrives there.
-- Use "Stop" in the notification, or "Stop tracking" in the trip page's status card, to end it. If you swipe it
+- Use "Stop" in the notification, or "Stop tracking" in the ⋮ menu of the trip page's status card, to end it. If you swipe it
   away by accident, it comes back and tracking goes on.
 - A finished state (left the stop, trip ended, cancelled) must hold across two updates, and 20
   seconds unless it's an arrival, before the Live Update ends. One glitchy vehicle update doesn't
@@ -107,7 +109,7 @@ The feature does not change upstream. Everything is in this folder:
 | `LiveTripStopFilter` | `TripStopsMapViewModel` wraps the page's `MapViewModel` so `HomeMapView` gets a `TripStopsLayerManager`. After each `addLayers` with `StopLayerGenerator.State.TripDetails`, it sets each stop layer's filter to upstream's generated filter and the trip's station IDs. Before the trip's stops load, it changes nothing. |
 | `LiveTripPageLifecycle` | Each trip page's own `LifecycleOwner`, provided as `LocalLifecycleOwner` around the page. It follows `MainActivity`'s and is destroyed when the page leaves, so whatever waits for ON_DESTROY (Mapbox's view annotations) lets go of the closed page. |
 | `LiveTripDestination` | `destinationFor` maps a tapped station to the trip's first visit after boarding that the vehicle hasn't reached, and `StopActionSheet` is the "Set as destination" / "View stop details" menu. `LiveTripRoute` opens it for a tap on a list row or a map pin. |
-| `LiveTripStatusCard` | The status card on the fork's trip page: the Live Update's text and progress track, the promoted-notification warning, and the "Clear destination" and "Stop tracking" buttons. |
+| `LiveTripStatusCard` | The status card on the fork's trip page: big numbers (`cardSummary`) and the progress track, the promoted-notification warning, and a ⋮ menu with "Clear destination" and "Stop tracking". |
 | `LiveUpdateProgress` | The progress bar's segments, points and tracker rule, shared by the notification's `ProgressStyle` and the status card |
 | `ExpressiveMotion` | Material 3 Expressive springs and the press shape morph for the fork's controls |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |
@@ -230,10 +232,11 @@ Test on a phone:
    Tap a later stop and pick "Set as destination". Check that the list's highlight moves to it, the map
    refits, the notification changes and its header shows the arrival time and the ride time. Tap
    a stop before the boarding stop: stop details opens at once. Tap a stop pin on the map: the
-   same menu opens. Check that the status card matches the notification's text and progress at
+   same menu opens. Check that the status card's numbers and progress match the notification at
    every sheet height, and with "Hide maps". With TalkBack on, check that the menu's two buttons,
-   the card's heading and its "Clear destination" (with the stop name) and "Stop tracking" buttons
-   read their labels. At the largest font size, check that the card's buttons wrap.
+   each of the card's numbers with its label, the ⋮ button ("Tracking options"), and its "Clear
+   destination" (with the stop name) and "Stop tracking" items read their labels. At the largest
+   font size, check that the card's numbers wrap.
 4. Go to Favorites, Nearby and More. Check that the bar shows the trip's status above the tabs.
    Before the vehicle departs, tap it. Check that stop details opens at the boarding station with
    the trip selected. From More, the app restarts its screen first. It must not close. Check that
@@ -254,7 +257,7 @@ Test on a phone:
    returns to where you were, also when you opened the page from the More page. Use a terminal
    destination, such as Alewife, at least once. On the fork's trip page:
    - Tap another later stop, pick "Set as destination", and check that the page retargets. Tap
-     the card's "Clear destination", and check that the page targets the boarding stop again. Then "Stop tracking": check that the card goes away and a snackbar offers Undo.
+     "Clear destination" in the card's ⋮ menu (or on the destination stop's sheet), and check that the page targets the boarding stop again. Then "Stop tracking": check that the card goes away and a snackbar offers Undo.
      Tap Undo and check that the Live Update and the card come back, with the same destination.
    - Lock the phone for 5 minutes, unlock, and check that the times update.
    - Tap a stop in the list, and a stop pin on the map, then "View stop details". Check that
