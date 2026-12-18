@@ -218,3 +218,15 @@ controls now follow Material 3 Expressive in upstream's colors:
   tracker that glides on a spring) and reports its range to screen readers. The buttons are a
   tonal "Clear destination" pill and upstream's contrast "Stop tracking" pill. There is no key blue
   anywhere in the fork's controls; the warning's bell uses the text color.
+
+### Revision 2 follow-up (2026-12-18): legibility and motion
+- **Legibility in dark mode.** Upstream's `deemphasized` is `#8A9199` at 60 %, under 3:1 on the
+  card's black, and `fill2` (`#192026`) barely shows on it. The card's secondary lines, hint and
+  warning chevron now use the text color at 78 % (about 9:1 in both modes). The empty track and
+  the tonal "Clear destination" pill use `fill1`, which shows on white and on black.
+- **The pills move together.** Each pill's layout space now opens and closes with it (on a spring
+  that doesn't bounce, `slowEffects`), so the Track pill rides with the chip instead of jumping
+  when an animation ends, and a tapped Track pill folds into the chip in place. The subtitle only
+  fades; the pill's `animateContentSize` alone springs its size, so two size animations no longer
+  chase each other. The title roll clips only top and bottom, so the old title isn't cut at the
+  new title's width while it rolls out.

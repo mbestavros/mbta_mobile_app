@@ -53,12 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.colorResource
@@ -442,6 +443,10 @@ private const val PROGRESS_FILL_ALPHA = 0.14f
 /**
  * Slides the chip in once [content] is ready, and out when it turns null. The chip keeps its last
  * content while it slides out, and does not take taps then.
+ *
+ * Its layout space opens and closes with it, on a spring that doesn't bounce, so the Track pill
+ * above rides up and down with the chip instead of jumping when the animation ends. The chip itself
+ * gets the springy slide and scale.
  */
 @Composable
 private fun AnimatedTrackedTripBar(content: PillContent?, onClick: () -> Unit) {
@@ -453,7 +458,8 @@ private fun AnimatedTrackedTripBar(content: PillContent?, onClick: () -> Unit) {
     AnimatedVisibility(
         visibleState = visible,
         enter =
-            slideInVertically(ExpressiveMotion.defaultSpatial()) { it } +
+            expandVertically(ExpressiveMotion.slowEffects(), Alignment.Top, clip = false) +
+                slideInVertically(ExpressiveMotion.defaultSpatial()) { it / 2 } +
                 scaleIn(
                     ExpressiveMotion.defaultSpatial(),
                     initialScale = 0.85f,
@@ -461,7 +467,12 @@ private fun AnimatedTrackedTripBar(content: PillContent?, onClick: () -> Unit) {
                 ) +
                 fadeIn(ExpressiveMotion.defaultEffects()),
         exit =
-            slideOutVertically(ExpressiveMotion.defaultEffects()) { it } +
+            shrinkVertically(ExpressiveMotion.slowEffects(), Alignment.Top, clip = false) +
+                scaleOut(
+                    ExpressiveMotion.defaultEffects(),
+                    targetScale = 0.85f,
+                    transformOrigin = BOTTOM_CENTER,
+                ) +
                 fadeOut(ExpressiveMotion.fastEffects()),
     ) {
         val shown = content ?: lastContent ?: return@AnimatedVisibility
@@ -471,7 +482,9 @@ private fun AnimatedTrackedTripBar(content: PillContent?, onClick: () -> Unit) {
 
 /**
  * Grows "Track this trip" out of the chip's top edge. The space above the chip is part of the pill,
- * so it animates with it. The pill keeps its route while it leaves, and ignores taps then.
+ * so it animates with it. Its layout space opens and closes with it, so when tracking starts the
+ * Track pill folds away into the chip as the chip opens beneath it. The pill keeps its route while
+ * it leaves, and ignores taps then.
  */
 @Composable
 private fun AnimatedTrackTripButton(route: PillRoute?, onClick: () -> Unit) {
@@ -483,17 +496,21 @@ private fun AnimatedTrackTripButton(route: PillRoute?, onClick: () -> Unit) {
     AnimatedVisibility(
         visibleState = state,
         enter =
-            scaleIn(
-                ExpressiveMotion.fastSpatial(),
-                initialScale = 0.8f,
-                transformOrigin = BOTTOM_CENTER,
-            ) + fadeIn(ExpressiveMotion.defaultEffects()),
+            expandVertically(ExpressiveMotion.slowEffects(), Alignment.Top, clip = false) +
+                scaleIn(
+                    ExpressiveMotion.defaultSpatial(),
+                    initialScale = 0.8f,
+                    transformOrigin = BOTTOM_CENTER,
+                ) +
+                fadeIn(ExpressiveMotion.defaultEffects()),
         exit =
-            scaleOut(
-                ExpressiveMotion.defaultEffects(),
-                targetScale = 0.8f,
-                transformOrigin = BOTTOM_CENTER,
-            ) + fadeOut(ExpressiveMotion.fastEffects()),
+            shrinkVertically(ExpressiveMotion.slowEffects(), Alignment.Top, clip = false) +
+                scaleOut(
+                    ExpressiveMotion.defaultEffects(),
+                    targetScale = 0.8f,
+                    transformOrigin = BOTTOM_CENTER,
+                ) +
+                fadeOut(ExpressiveMotion.fastEffects()),
     ) {
         val shown = route ?: lastRoute ?: return@AnimatedVisibility
         TrackTripButton(shown, Modifier.padding(bottom = 8.dp), enabled = route != null) {
@@ -503,6 +520,11 @@ private fun AnimatedTrackTripButton(route: PillRoute?, onClick: () -> Unit) {
 }
 
 private val BOTTOM_CENTER = TransformOrigin(0.5f, 1f)
+
+/** Clips what is drawn above or below the bounds, and nothing at the sides. */
+private fun Modifier.clipVertically() = drawWithContent {
+    clipRect(left = -size.width, right = size.width * 2) { this@drawWithContent.drawContent() }
+}
 
 /**
  * Starts tracking the page's trip: a pill in that trip's route colors, with its badge and the live
@@ -563,10 +585,12 @@ internal fun TrackedTripBar(content: PillContent, enabled: Boolean = true, onCli
         },
     ) {
         // A new title rolls up into place, so the countdown visibly ticks. The pill springs to its
-        // new width on its own, so the title doesn't animate a size of its own.
+        // new width on its own, so the title doesn't animate a size of its own. Clip only top and
+        // bottom: the pill's own clip trims the sides as it resizes, so the old title isn't cut off
+        // at the new title's width while it rolls out.
         AnimatedContent(
             content.title,
-            modifier = Modifier.clipToBounds(),
+            modifier = Modifier.clipVertically(),
             transitionSpec = {
                 (slideInVertically(ExpressiveMotion.fastSpatial()) { it } +
                         fadeIn(ExpressiveMotion.defaultEffects()) togetherWith
@@ -583,14 +607,12 @@ internal fun TrackedTripBar(content: PillContent, enabled: Boolean = true, onCli
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        // Fade only. The pill's animateContentSize springs its height, and a second size
+        // animation here would chase it and wobble.
         AnimatedVisibility(
             visible = content.subtitle != null,
-            enter =
-                fadeIn(ExpressiveMotion.defaultEffects()) +
-                    expandVertically(ExpressiveMotion.defaultSpatial()),
-            exit =
-                fadeOut(ExpressiveMotion.fastEffects()) +
-                    shrinkVertically(ExpressiveMotion.defaultEffects()),
+            enter = fadeIn(ExpressiveMotion.defaultEffects()),
+            exit = fadeOut(ExpressiveMotion.fastEffects()),
         ) {
             Text(
                 content.subtitle ?: lastSubtitle.orEmpty(),

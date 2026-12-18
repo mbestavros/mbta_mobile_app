@@ -33,6 +33,12 @@ internal object ExpressiveMotion {
     fun <T> defaultEffects(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 1600f)
 
     fun <T> fastEffects(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 3800f)
+
+    /**
+     * Also used for layout space that opens or closes around a moving element: it doesn't bounce,
+     * so its neighbors glide without bobbing.
+     */
+    fun <T> slowEffects(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 800f)
 }
 
 private const val STADIUM_PERCENT = 50f

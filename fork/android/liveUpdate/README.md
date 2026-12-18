@@ -150,7 +150,7 @@ The feature uses these upstream APIs. If upstream changes one, the fork does not
   (`deepLinkStateFlow`, `clearDeepLink`), `MyApplicationTheme`, `Typography`,
   `haloContainer`, `notificationPermissionState`, `formattedTime()`, `R.drawable.app_icon_monochrome`,
   `R.drawable.fa_check`, `R.drawable.fa_xmark`, `R.drawable.fa_chevron_right`, the `R.color` values
-  `fill2`, `fill3`, `text`, `deemphasized`, `key`, `delete`, `delete_background` and `error`, and
+  `fill1`, `fill2`, `fill3`, `text`, `key`, `delete`, `delete_background` and `error`, and
   `R.string.current_locale`.
 
 Prefer `shared/` types and view models over `androidApp` internals. Fork code compiles inside

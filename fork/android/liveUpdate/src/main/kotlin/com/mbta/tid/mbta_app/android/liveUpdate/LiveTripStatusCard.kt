@@ -147,11 +147,7 @@ internal fun LiveTripStatusCardContent(
                 )
             }
             text?.text?.let {
-                Text(
-                    it,
-                    style = Typography.subheadline,
-                    color = colorResource(R.color.deemphasized),
-                )
+                Text(it, style = Typography.subheadline, color = secondaryTextColor())
             }
         }
         TripProgressTrack(state)
@@ -159,7 +155,7 @@ internal fun LiveTripStatusCardContent(
             Text(
                 stringResource(R.string.live_update_card_choose_hint),
                 style = Typography.footnote,
-                color = colorResource(R.color.deemphasized),
+                color = secondaryTextColor(),
             )
         }
         if (!canPostPromoted) {
@@ -169,6 +165,15 @@ internal fun LiveTripStatusCardContent(
     }
 }
 
+/**
+ * Text below the headline, a step quieter than [R.color.text] but still legible. Upstream's
+ * `deemphasized` is 60 % of a gray, which on the card's black in dark mode is under 3:1. This is
+ * about 9:1 in both modes.
+ */
+@Composable
+private fun secondaryTextColor() = colorResource(R.color.text).copy(alpha = SECONDARY_TEXT_ALPHA)
+
+private const val SECONDARY_TEXT_ALPHA = 0.78f
 private val CARD_CORNER_RADIUS = 16.dp
 private val TRACK_HEIGHT = 8.dp
 private val TRACK_GAP = 4.dp
@@ -211,7 +216,7 @@ private fun TripProgressTrack(state: LiveUpdateState?) {
     val routeColor =
         state?.routeColor?.let { parseRouteColor(it) }?.let { Color(it) }
             ?: colorResource(R.color.key)
-    val trackColor = colorResource(R.color.fill2)
+    val trackColor = colorResource(R.color.fill1)
     val fraction = state?.let { LiveUpdateProgress.fraction(it) }
     if (state == null || fraction == null) {
         LinearProgressIndicator(
@@ -322,7 +327,7 @@ private fun Actions(destinationName: String?, onClearDestination: () -> Unit, on
             ActionPill(
                 stringResource(R.string.live_update_card_clear),
                 ButtonDefaults.buttonColors(
-                    containerColor = colorResource(R.color.fill2),
+                    containerColor = colorResource(R.color.fill1),
                     contentColor = colorResource(R.color.text),
                 ),
                 onClearDestination,
@@ -386,7 +391,7 @@ private fun WarningRow(text: String, onClick: () -> Unit) {
             painterResource(R.drawable.fa_chevron_right),
             contentDescription = null,
             modifier = Modifier.size(12.dp),
-            tint = colorResource(R.color.deemphasized),
+            tint = secondaryTextColor(),
         )
     }
 }
