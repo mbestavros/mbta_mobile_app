@@ -246,3 +246,9 @@ controls now follow Material 3 Expressive in upstream's colors:
   a ⋮ menu in the card's corner ("Tracking options"). Tapping the current destination stop also
   offers "Clear destination" in its sheet, whose buttons use upstream's contrast colors instead of
   key blue.
+- **Numbers stay on one line.** "Boarding now" and "Arriving now" as the first number wrapped at
+  normal font sizes and made the card twice as tall. While boarding or arriving, the number is now
+  "Now" and the label carries the rest ("boarding at X", "arriving at X"), so every value is at most
+  a clock time long. Each value is also one line with `TextAutoSize.StepBased` (down to 18 sp), so
+  a narrow phone or a large font size shrinks it instead of wrapping it. Labels still wrap to two
+  lines.

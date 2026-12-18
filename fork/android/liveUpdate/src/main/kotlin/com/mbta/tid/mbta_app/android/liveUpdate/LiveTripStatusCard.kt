@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -67,6 +69,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.android.util.Typography
@@ -198,6 +201,7 @@ private fun Stats(stats: List<CardStat>) {
                 RollingText(
                     stat.value,
                     if (first) Typography.title1Bold else Typography.title2Bold,
+                    oneLine = true,
                 )
                 Text(
                     stat.label,
@@ -288,10 +292,20 @@ private val POINT_RADIUS = 5.dp
 private val TRACKER_SIZE = 26.dp
 private val TRACKER_ICON_SIZE = 14.dp
 private val STAT_MAX_WIDTH = 180.dp
+private val STAT_MIN_FONT_SIZE = 18.sp
 
-/** Text that rolls a new value up into place, so the countdown visibly ticks. */
+/**
+ * Text that rolls a new value up into place, so the countdown visibly ticks. With [oneLine], the
+ * text never wraps: it shrinks (down to [STAT_MIN_FONT_SIZE]) to fit, so a long value at a large
+ * font size can't make the card tall.
+ */
 @Composable
-private fun RollingText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+private fun RollingText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    oneLine: Boolean = false,
+) {
     AnimatedContent(
         text,
         modifier = Modifier.clipToBounds(),
@@ -304,7 +318,25 @@ private fun RollingText(text: String, style: TextStyle, modifier: Modifier = Mod
         },
         label = "cardRollingText",
     ) { shown ->
-        Text(shown, style = style, color = colorResource(R.color.text), modifier = modifier)
+        val color = colorResource(R.color.text)
+        if (oneLine) {
+            BasicText(
+                shown,
+                modifier = modifier,
+                style = style.copy(color = color),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                autoSize =
+                    TextAutoSize.StepBased(
+                        minFontSize = STAT_MIN_FONT_SIZE,
+                        maxFontSize = style.fontSize,
+                        stepSize = 1.sp,
+                    ),
+            )
+        } else {
+            Text(shown, style = style, color = color, modifier = modifier)
+        }
     }
 }
 

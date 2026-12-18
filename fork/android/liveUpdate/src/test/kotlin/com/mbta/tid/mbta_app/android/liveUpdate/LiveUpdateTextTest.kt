@@ -55,6 +55,9 @@ class LiveUpdateTextTest {
                 R.string.live_update_stat_ride to "ride",
                 R.string.live_update_stat_to to "to %1\$s",
                 R.string.live_update_stat_at to "at %1\$s",
+                R.string.live_update_stat_now to "Now",
+                R.string.live_update_stat_boarding_at to "boarding at %1\$s",
+                R.string.live_update_stat_arriving_at to "arriving at %1\$s",
                 R.string.live_update_stat_arrival to "arrival",
                 R.string.live_update_stat_boarding to "boarding",
                 R.string.live_update_stat_hours to "%1\$d hr %2\$d min",
@@ -224,10 +227,32 @@ class LiveUpdateTextTest {
     }
 
     @Test
-    fun `card while boarding names the stop instead of counting down`() {
+    fun `card while boarding says now and names the stop`() {
         val state = state(f.snapshot(f.vehicle(StoppedAt, 30)))
 
-        assertEquals(listOf("Boarding now" to "at C"), stats(state))
+        assertEquals(listOf("Now" to "boarding at C"), stats(state))
+    }
+
+    @Test
+    fun `card while riding into the destination says now`() {
+        val state = riding(50, 2.minutes).copy(label = LiveUpdateLabel.Arriving)
+
+        assertEquals(listOf("Now" to "arriving at E"), stats(state))
+    }
+
+    @Test
+    fun `card's big numbers stay short`() {
+        val states =
+            listOf(
+                state(f.snapshot(f.vehicle(StoppedAt, 30))),
+                state(f.snapshot(f.vehicle(StoppedAt, 20), mapOf(30 to 10.seconds))),
+                riding(50, 2.minutes).copy(label = LiveUpdateLabel.Arriving),
+                riding(40, 3.minutes),
+            )
+
+        for (state in states) {
+            for ((value, _) in stats(state)) assertTrue(value, value.length <= 8)
+        }
     }
 
     @Test

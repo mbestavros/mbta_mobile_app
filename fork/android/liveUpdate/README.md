@@ -236,7 +236,8 @@ Test on a phone:
    every sheet height, and with "Hide maps". With TalkBack on, check that the menu's two buttons,
    each of the card's numbers with its label, the ⋮ button ("Tracking options"), and its "Clear
    destination" (with the stop name) and "Stop tracking" items read their labels. At the largest
-   font size, check that the card's numbers wrap.
+   font size, check that each of the card's numbers stays on one line (it shrinks to fit), and
+   that while boarding or arriving the first number reads "Now".
 4. Go to Favorites, Nearby and More. Check that the bar shows the trip's status above the tabs.
    Before the vehicle departs, tap it. Check that stop details opens at the boarding station with
    the trip selected. From More, the app restarts its screen first. It must not close. Check that

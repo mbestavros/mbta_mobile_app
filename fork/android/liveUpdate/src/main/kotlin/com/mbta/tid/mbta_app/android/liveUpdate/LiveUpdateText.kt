@@ -320,12 +320,19 @@ object LiveUpdateTextFormatter {
     private fun waitingStats(state: LiveUpdateState, strings: StringLookup): List<CardStat> {
         val label = state.label
         val countdown =
-            shortTime(label, strings)?.let { time ->
+            statTime(label, strings)?.let { time ->
                 val under =
                     when (label) {
-                        LiveUpdateLabel.Boarding,
+                        LiveUpdateLabel.Boarding ->
+                            strings.string(
+                                R.string.live_update_stat_boarding_at,
+                                state.boardingStopName,
+                            )
                         LiveUpdateLabel.Arriving ->
-                            strings.string(R.string.live_update_stat_at, state.boardingStopName)
+                            strings.string(
+                                R.string.live_update_stat_arriving_at,
+                                state.boardingStopName,
+                            )
                         is LiveUpdateLabel.ClockTime ->
                             strings.string(R.string.live_update_stat_boarding)
                         else -> strings.string(R.string.live_update_stat_until_boarding)
@@ -366,12 +373,14 @@ object LiveUpdateTextFormatter {
         val destination = state.destinationStopName ?: state.targetStopName
         val label = state.label
         val countdown =
-            shortTime(label, strings)?.let { time ->
+            statTime(label, strings)?.let { time ->
                 val under =
-                    if (label == LiveUpdateLabel.Arriving || label is LiveUpdateLabel.ClockTime) {
-                        strings.string(R.string.live_update_stat_at, destination)
-                    } else {
-                        strings.string(R.string.live_update_stat_to, destination)
+                    when (label) {
+                        LiveUpdateLabel.Arriving ->
+                            strings.string(R.string.live_update_stat_arriving_at, destination)
+                        is LiveUpdateLabel.ClockTime ->
+                            strings.string(R.string.live_update_stat_at, destination)
+                        else -> strings.string(R.string.live_update_stat_to, destination)
                     }
                 CardStat(time, under)
             }
@@ -398,6 +407,17 @@ object LiveUpdateTextFormatter {
                 }
         return listOfNotNull(countdown, arrival, stopsLeft)
     }
+
+    /**
+     * The countdown as a big number: "6 min", "10:45 PM", or "Now" while boarding or arriving, so
+     * the number stays short. The label says what is happening now.
+     */
+    private fun statTime(label: LiveUpdateLabel, strings: StringLookup): String? =
+        when (label) {
+            LiveUpdateLabel.Boarding,
+            LiveUpdateLabel.Arriving -> strings.string(R.string.live_update_stat_now)
+            else -> shortTime(label, strings)
+        }
 
     private fun durationValue(duration: kotlin.time.Duration, strings: StringLookup): String {
         val totalMinutes = duration.inWholeMinutes.toInt().coerceAtLeast(1)

@@ -98,7 +98,7 @@
     </plurals>
     <!-- %1$s is the destination stop. Under the time left to it, such as "12 min". -->
     <string name="live_update_stat_to">to %1$s</string>
-    <!-- %1$s is the destination stop. Under "Arriving now". -->
+    <!-- %1$s is the destination stop. Under its arrival clock time while riding, such as "10:45 PM". -->
     <string name="live_update_stat_at">at %1$s</string>
     <!-- Under the arrival clock time while riding, such as "12:34 AM". -->
     <string name="live_update_stat_arrival">arrival</string>
@@ -107,6 +107,12 @@
         <item quantity="one">stop left</item>
         <item quantity="other">stops left</item>
     </plurals>
+    <!-- The big number while the vehicle boards or arrives. Keep it short: it shrinks to fit one line. -->
+    <string name="live_update_stat_now">Now</string>
+    <!-- %1$s is the boarding stop. Under "Now" while the vehicle boards there. -->
+    <string name="live_update_stat_boarding_at">boarding at %1$s</string>
+    <!-- %1$s is a stop. Under "Now" while the vehicle arrives there. -->
+    <string name="live_update_stat_arriving_at">arriving at %1$s</string>
     <!-- Under a boarding clock time, such as "10:45 PM", when there is no countdown yet. -->
     <string name="live_update_stat_boarding">boarding</string>
     <!-- A time on board of an hour or more. %1$d is hours, %2$d is minutes. -->

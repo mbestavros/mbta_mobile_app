@@ -1,6 +1,11 @@
 package com.mbta.tid.mbta_app.android.liveUpdate
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -19,12 +24,16 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
 import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.model.Vehicle.CurrentStatus.InTransitTo
 import kotlin.time.Duration.Companion.minutes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -286,6 +295,39 @@ class LiveUpdateOverlayAccessibilityTest {
         compose
             .onNode(hasText("1") and hasText("stop away"))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
+    }
+
+    @Test
+    fun cardNumbersStayOnOneLineAtTheLargestFontSize() {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                // A narrow phone: at this size "4 min" would wrap to two lines.
+                MyApplicationTheme {
+                    Box(Modifier.width(200.dp)) {
+                        LiveTripStatusCardContent(
+                            state = waitingState,
+                            canPostPromoted = true,
+                            destinationName = null,
+                            onClearDestination = {},
+                            onStop = {},
+                            onOpenSettings = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        // It shrinks to fit rather than wrapping, so a long value can't make the card tall.
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("4 min", useUnmergedTree = true).performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) {
+            it(results)
+        }
+        val layout = results.single()
+        assertEquals(1, layout.lineCount)
+        assertTrue(layout.layoutInput.style.fontSize.value < 64f)
     }
 
     @Test
