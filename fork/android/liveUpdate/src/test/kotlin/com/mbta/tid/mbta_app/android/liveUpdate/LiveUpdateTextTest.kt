@@ -63,6 +63,8 @@ class LiveUpdateTextTest {
                 R.string.live_update_stat_hours to "%1\$d hr %2\$d min",
                 R.string.live_update_stat_count to "%1\$d",
                 R.string.live_update_stat_tap_to_set to "tap where you get off",
+                R.string.live_update_stat_leaves to "leaves %1\$s",
+                R.string.live_update_stat_next to "next stop",
             )
 
         private val plurals =
@@ -184,48 +186,57 @@ class LiveUpdateTextTest {
         assertEquals("Waiting for predictions", text(f.snapshot(null)).title)
     }
 
-    // The trip page card's numbers
+    // The trip page card's facts
 
     private fun summary(state: LiveUpdateState) =
         LiveUpdateTextFormatter.cardSummary(state, strings)
 
-    /** The card's three slots as (value, label), in reading order: headline, arrival, measure. */
+    /** The hero and the three cells as (value, label), in reading order. Null for a blank cell. */
     private fun slots(state: LiveUpdateState) =
         summary(state).let { s ->
-            listOf(s.headline, s.arrival, s.measure).map { it?.value to it?.label }
+            (listOf(s.hero) + s.cells).map { it?.let { it.value to it.label } }
         }
 
-    @Test
-    fun `card while waiting without a destination asks for one in the arrival slot`() {
-        val state = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
+    private val waitingNoDestination by lazy {
+        state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
+    }
 
+    private val waitingWithDestination by lazy {
+        state(
+            f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes, 50 to 12.minutes)),
+            f.requestWithDestination,
+        )
+    }
+
+    @Test
+    fun `card while waiting without a destination shows when it leaves, stops away, and asks for a destination`() {
         assertEquals(
             listOf(
                 "4 min" to "until boarding",
-                null to "tap where you get off",
+                "9:30 AM" to "leaves C",
                 "1" to "stop away",
+                null to "tap where you get off",
             ),
-            slots(state),
+            slots(waitingNoDestination),
         )
-        assertNull(summary(state).message)
+        assertNull(summary(waitingNoDestination).message)
     }
 
     @Test
-    fun `card while waiting with a destination fills the arrival and the ride`() {
-        val state =
-            state(
-                f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes, 50 to 12.minutes)),
-                f.requestWithDestination,
-            )
-
+    fun `card while waiting with a destination shows when it leaves, the arrival and the ride`() {
         assertEquals(
-            listOf("4 min" to "until boarding", "9:30 AM" to "arrive at E", "8 min" to "ride"),
-            slots(state),
+            listOf(
+                "4 min" to "until boarding",
+                "9:30 AM" to "leaves C",
+                "9:30 AM" to "arrive at E",
+                "8 min" to "ride",
+            ),
+            slots(waitingWithDestination),
         )
     }
 
     @Test
-    fun `card leaves out the route, direction, crowding and next stop the page shows`() {
+    fun `card leaves out the route, direction and crowding the page shows`() {
         val state =
             state(
                 f.snapshot(
@@ -233,36 +244,89 @@ class LiveUpdateTextTest {
                     mapOf(30 to 4.minutes),
                 ),
             )
-        val shown = slots(state).flatMap { listOf(it.first, it.second) }.joinToString()
+        val shown = slots(state).flatMap { listOf(it?.first, it?.second) }.joinToString()
 
-        for (repeated in listOf("Red Line", "Alewife", "Not crowded", "Next")) {
+        for (repeated in listOf("Red Line", "Alewife", "Not crowded")) {
             assertTrue("$repeated in $shown", repeated !in shown)
         }
     }
 
     @Test
-    fun `card while boarding says now, names the stop, and keeps the other slots`() {
-        val state = state(f.snapshot(f.vehicle(StoppedAt, 30)))
+    fun `card while boarding says now, skips the stops away, and puts blank cells last`() {
+        val state = state(f.snapshot(f.vehicle(StoppedAt, 30), mapOf(30 to 1.minutes)))
+        val (hero, first, second, third) = slots(state)
+
+        assertEquals("Now" to "boarding at C", hero)
+        // No "0 stops away" and no dash: the cells move on, and the blanks go last.
+        assertEquals(null to "tap where you get off", first)
+        assertNull(second)
+        assertNull(third)
+    }
+
+    @Test
+    fun `card with a clock-time countdown doesn't repeat it as the leaving time`() {
+        val state = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 90.minutes)))
+        val facts = summary(state).let { listOf(it.hero) + it.cells }.map { it?.fact }
+
+        assertEquals("9:30 AM" to "boarding", slots(state).first())
+        assertTrue("$facts", CardFact.Leaves !in facts)
+        assertEquals(CardFact.StopsAway, facts[1])
+    }
+
+    @Test
+    fun `card while riding counts down, then the arrival, stops left and next stop`() {
+        assertEquals(
+            listOf("3 min" to "to E", "9:30 AM" to "arrival", "2" to "stops left"),
+            slots(riding(40, 3.minutes)).take(3),
+        )
+        assertEquals("next stop", slots(riding(40, 3.minutes))[3]?.second)
+    }
+
+    @Test
+    fun `card while riding toward a clock time moves the stops left up and adds the ride`() {
+        // While riding, the service remembers the boarding time, so the ride time is known.
+        val state =
+            riding(40, 3.minutes)
+                .copy(
+                    label = LiveUpdateLabel.ClockTime(f.now + 90.minutes),
+                    rideDuration = 20.minutes,
+                )
+        val facts = summary(state).let { listOf(it.hero) + it.cells }.map { it?.fact }
 
         assertEquals(
-            listOf(
-                "Now" to "boarding at C",
-                null to "tap where you get off",
-                null to "stops away",
-            ),
-            slots(state),
+            listOf(CardFact.Countdown, CardFact.StopsLeft, CardFact.NextStop, CardFact.Ride),
+            facts,
         )
     }
 
     @Test
-    fun `card while riding into the destination says now and keeps the arrival and stops left`() {
+    fun `card while riding into the destination says now and doesn't repeat the arrival`() {
         val state = riding(50, 2.minutes).copy(label = LiveUpdateLabel.Arriving)
-        val (headline, arrival, measure) = slots(state)
+        val facts = summary(state).cells.map { it?.fact }
 
-        assertEquals("Now" to "arriving at E", headline)
-        assertEquals("9:30 AM" to "arrival", arrival)
-        assertTrue("$measure", measure.first != null)
-        assertTrue("$measure", measure.second in setOf("stop left", "stops left"))
+        assertEquals("Now" to "arriving at E", slots(state).first())
+        assertTrue("$facts", CardFact.Arrival !in facts)
+        assertEquals(CardFact.StopsLeft, facts.first())
+    }
+
+    @Test
+    fun `card never shows a fact twice`() {
+        val states =
+            listOf(
+                waitingNoDestination,
+                waitingWithDestination,
+                state(f.snapshot(f.vehicle(StoppedAt, 30))),
+                state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 90.minutes))),
+                riding(40, 3.minutes),
+                riding(50, 2.minutes).copy(label = LiveUpdateLabel.Arriving),
+                state(f.snapshot(null)),
+            )
+
+        for (state in states) {
+            val facts = summary(state).let { listOf(it.hero) + it.cells }.mapNotNull { it?.fact }
+            assertEquals("$facts", facts.distinct(), facts)
+            assertEquals(CardSummary.CELLS, summary(state).cells.size)
+        }
     }
 
     @Test
@@ -276,62 +340,38 @@ class LiveUpdateTextTest {
             )
 
         for (state in states) {
-            for ((value, _) in slots(state)) {
-                if (value != null) assertTrue(value, value.length <= 8)
+            val numbers =
+                (listOf(summary(state).hero) + summary(state).cells).filter {
+                    it != null && it.fact != CardFact.NextStop
+                }
+            for (stat in numbers) {
+                val value = stat?.value ?: continue
+                assertTrue(value, value.length <= 8)
             }
         }
     }
 
     @Test
-    fun `card with only a clock time says when boarding is`() {
-        val state = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 90.minutes)))
-
-        assertEquals("9:30 AM" to "boarding", slots(state).first())
-    }
-
-    @Test
-    fun `card while riding counts down to the destination, then the arrival and stops left`() {
-        assertEquals(
-            listOf("3 min" to "to E", "9:30 AM" to "arrival", "2" to "stops left"),
-            slots(riding(40, 3.minutes)),
-        )
-    }
-
-    @Test
-    fun `card while riding toward a clock time still shows the arrival`() {
-        val state =
-            riding(40, 3.minutes).copy(label = LiveUpdateLabel.ClockTime(f.now + 90.minutes))
-
-        assertEquals("9:30 AM" to "arrival", slots(state)[1])
-    }
-
-    @Test
     fun `card shows an hour-long ride in hours and minutes`() {
-        val state =
-            state(
-                    f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)),
-                    f.requestWithDestination,
-                )
-                .copy(rideDuration = 75.minutes)
+        val state = waitingWithDestination.copy(rideDuration = 75.minutes)
 
         assertEquals("1 hr 15 min" to "ride", slots(state).last())
     }
 
     @Test
-    fun `card without predictions keeps its slots, with dashes`() {
+    fun `card without predictions keeps its cells, with dashes, not blanks`() {
         val summary = summary(state(f.snapshot(null)))
 
         assertNull(summary.message)
-        assertEquals(CardStat(null, "Waiting for predictions"), summary.headline)
-        assertNull(summary.arrival?.value)
-        assertNull(summary.measure?.value)
+        assertEquals(CardStat(CardFact.Countdown, null, "Waiting for predictions"), summary.hero)
+        assertEquals(listOf(null, null, null), summary.cells.map { it?.value })
+        assertTrue(summary.cells.all { it != null })
     }
 
     @Test
-    fun `card when finished shows why, without slots`() {
+    fun `card when finished shows why, without cells`() {
         val state =
-            state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
-                .copy(phase = LiveUpdatePhase.Finished(FinishReason.TripEnded))
+            waitingNoDestination.copy(phase = LiveUpdatePhase.Finished(FinishReason.TripEnded))
 
         assertEquals(CardSummary.message("Trip complete"), summary(state))
     }

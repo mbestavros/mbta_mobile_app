@@ -120,6 +120,10 @@
     <string name="live_update_stat_count">%1$d</string>
     <!-- Under a dash in the card's arrival slot when there is no destination: a tap on a stop of the page picks it. -->
     <string name="live_update_stat_tap_to_set">tap where you get off</string>
+    <!-- %1$s is the boarding stop. Under the clock time the vehicle leaves it, such as "8:34 AM". -->
+    <string name="live_update_stat_leaves">leaves %1$s</string>
+    <!-- Under the name of the next stop while riding, such as "Park Street". -->
+    <string name="live_update_stat_next">next stop</string>
     <!-- A big number the trip doesn't have yet, such as the arrival before a destination is picked. -->
     <string name="live_update_stat_empty">–</string>
     <string name="live_update_stopped">Stopped tracking</string>

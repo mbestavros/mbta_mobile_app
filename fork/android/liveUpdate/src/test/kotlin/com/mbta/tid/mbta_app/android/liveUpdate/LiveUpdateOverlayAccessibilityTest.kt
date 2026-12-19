@@ -298,10 +298,15 @@ class LiveUpdateOverlayAccessibilityTest {
     fun cardStatsReadAsOneItemEachAndTheFirstIsTheHeading() {
         setCard(destinationName = null)
 
-        // "4 min" over "until boarding", then "1" over "stop away".
+        // "4 min" over "until boarding", then when it leaves, "1" over "stop away", and the nudge.
         compose
             .onNode(hasText("4 min") and hasText(string(R.string.live_update_stat_until_boarding)))
             .assert(isHeading)
+        compose
+            .onNode(
+                hasText(string(R.string.live_update_stat_leaves, waitingState.boardingStopName)),
+            )
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
         compose
             .onNode(hasText("1") and hasText("stop away"))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
@@ -327,17 +332,23 @@ class LiveUpdateOverlayAccessibilityTest {
                 f.requestWithDestination,
             )
         val long = "Massachusetts Avenue and Harvard Street Busway"
+        val later = LiveUpdateLabel.ClockTime(f.now + 90.minutes)
         listOf(
             "no destination" to waitingState,
             "destination" to withDestination,
+            // Leaves a blank cell.
             "boarding" to state(f.snapshot(f.vehicle(StoppedAt, 30))),
+            "boarding is a clock time" to waitingState.copy(label = later),
             "riding" to riding,
+            "riding toward a clock time" to riding.copy(label = later),
             "arriving" to riding.copy(label = LiveUpdateLabel.Arriving),
             "no predictions" to state(f.snapshot(null)),
             "long names" to
                 withDestination
                     .copy(boardingStopName = long, destinationStopName = long)
-                    .copy(label = LiveUpdateLabel.Boarding),
+                    .copy(label = LiveUpdateLabel.Boarding, rideDuration = 75.minutes),
+            // A long value shrinks to fit, but its row keeps its height.
+            "long next stop" to riding.copy(nextStopName = long),
         )
     }
 

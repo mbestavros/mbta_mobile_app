@@ -277,3 +277,34 @@ controls now follow Material 3 Expressive in upstream's colors:
   and 2 and checks one height. These and the one-line test run under Robolectric's
   `GraphicsMode.NATIVE`: the default legacy mode fakes text metrics, so text never wraps there
   and a layout test passes whatever the layout does (a mutation check proved it).
+
+## Revision 5 (2026-12-19): a 2×2 grid of the most useful facts
+- **Problem.** Revision 4's headline had a row to itself, but its value is at most 8 characters,
+  so the row was mostly empty.
+- **Inventory.** The facts the card can show, with their longest text: the countdown ("10:45 PM",
+  label "arriving at {stop}"), leaves the boarding stop (clock), arrival at the destination
+  (clock), ride ("1 hr 15 min"), stops away and stops left (2 digits), next stop (a stop name, up
+  to about 40 characters for buses), crowding, and the destination nudge. Stop names are the only
+  unbounded text. A half cell fits about 10 characters of a 24 sp value and about 20 of a 13 sp
+  label on a 360 dp phone.
+- **Options considered.** A: a 2×2 grid with a larger hero. B: a hero with a list of 3 small
+  facts beside it. C: four equal quadrants. D: a one-line headline sentence over two cells. **A**
+  was chosen. The card now repeats the stop times and the next stop the page also shows, because
+  they are the most useful at a glance. Crowding stays out.
+- **Recipes.** `CardSummary(hero, cells)` with 3 cells. Each cell takes the first of its
+  candidates that applies and isn't shown yet (`CardFact` tells them apart):
+  - Waiting: [leaves, stops away] · [stops away, pick a destination] · [pick] without a
+    destination, or [leaves, stops away] · [arrival] · [ride, stops away] with one.
+  - Riding: [arrival, stops left] · [stops left, next stop] · [next stop, ride].
+  - No repeats: a clock-time countdown drops "leaves" (waiting) or the arrival (riding), and so
+    does "Now arriving". While boarding, the stops away don't apply.
+  - A dash means only "not known yet" (no predictions, no vehicle position). Blank cells go last.
+- **Layout.** Two rows of two `weight(1f)` cells, bottom-aligned so labels share a line. The
+  hero is `title1Bold` and the others `title2Bold`. The ⋮ moved to the end of the track row, and
+  its touch target overhangs the row (`wrapContentHeight(unbounded = true)`) instead of making
+  it taller. Each value sits over an invisible one-line placeholder of its style, so a value that
+  shrinks to fit (a long next stop) can't shorten its row.
+- **Motion.** `RollingText` animates on `(fact, value)`. The same fact rolls, and a different
+  fact crossfades.
+- **Tests.** The height test covers 10 states at font scale 1 and 2 under native graphics. A
+  mutation that removes the line-height placeholder fails it at both scales.

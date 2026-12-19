@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -165,55 +166,79 @@ internal fun LiveTripStatusCardContent(
             StatsGrid(
                 summary
                     ?: CardSummary(
-                        CardStat(null, stringResource(R.string.live_update_placeholder_text)),
-                        CardStat(null, ""),
-                        CardStat(null, ""),
-                        null,
+                        CardStat(
+                            CardFact.Countdown,
+                            null,
+                            stringResource(R.string.live_update_placeholder_text),
+                        ),
+                        List(CardSummary.CELLS) { null },
                     ),
-            ) {
-                OptionsMenu(destinationName, onClearDestination, onStop)
-            }
+                Modifier.padding(end = 12.dp),
+            )
         }
-        // Under the numbers: the progress track and the settings nudge. The ⋮ button's row has
-        // less end padding, so these add their own.
-        Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TripProgressTrack(state)
+        // Under the numbers: the progress track, with ⋮ at its end while the grid fills the
+        // rows above, and the settings nudge. The card has less end padding for ⋮, so the rest
+        // add their own.
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (message != null) {
+                TripProgressTrack(state, Modifier.padding(end = 12.dp))
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TripProgressTrack(state, Modifier.weight(1f))
+                    // The button's 48 dp touch target overhangs the track's row rather than
+                    // making it taller.
+                    Box(
+                        Modifier.height(TRACKER_SIZE).wrapContentHeight(unbounded = true),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        OptionsMenu(destinationName, onClearDestination, onStop)
+                    }
+                }
+            }
             if (!canPostPromoted) {
-                WarningRow(stringResource(R.string.live_update_card_enable), onOpenSettings)
+                Box(Modifier.padding(end = 12.dp)) {
+                    WarningRow(stringResource(R.string.live_update_card_enable), onOpenSettings)
+                }
             }
         }
     }
 }
 
 /**
- * The card's big numbers in fixed places: the headline (the countdown) on the first row beside
- * [menu], then the arrival and the measure in two equal halves. Every value and label is one line,
- * so the grid's height depends on the font size only, never on the text, and a slot never moves
- * because its neighbor is wider or missing.
+ * The card's facts in a 2×2 grid with aligned columns: the hero (the countdown, larger, and the
+ * card's heading) at the top start, then [CardSummary.cells] in reading order. Every value and
+ * label is one line, and each value keeps its style's full line height even when it shrinks to fit,
+ * so the grid's height depends on the font size only, never on the text.
  */
 @Composable
-private fun StatsGrid(summary: CardSummary, menu: @Composable () -> Unit) {
-    Column(Modifier.testTag(CARD_STATS_TAG), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            StatCell(
-                summary.headline,
-                Typography.title1Bold,
-                Modifier.weight(1f).padding(top = 4.dp),
-                heading = true,
-            )
-            menu()
+private fun StatsGrid(summary: CardSummary, modifier: Modifier = Modifier) {
+    val cells = summary.cells
+    Column(
+        modifier.testTag(CARD_STATS_TAG),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Bottom alignment puts the hero's label on the same line as its neighbor's.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            StatCell(summary.hero, Typography.title1Bold, Modifier.weight(1f), heading = true)
+            StatCell(cells.getOrNull(0), Typography.title2Bold, Modifier.weight(1f))
         }
-        // The ⋮ button's row has less end padding, so this row adds its own.
-        Row(Modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            StatCell(summary.arrival, Typography.title2Bold, Modifier.weight(1f))
-            StatCell(summary.measure, Typography.title2Bold, Modifier.weight(1f))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            StatCell(cells.getOrNull(1), Typography.title2Bold, Modifier.weight(1f))
+            StatCell(cells.getOrNull(2), Typography.title2Bold, Modifier.weight(1f))
         }
     }
 }
 
 /**
- * A big number over its label, read as one item by screen readers. A new value rolls into place. A
- * missing value is a dash that screen readers skip, so they hear only the label.
+ * A fact's value over its label, read as one item by screen readers. A new value of the same fact
+ * rolls into place, and a different fact crossfades in. A value not known yet is a dash that screen
+ * readers skip, so they hear only the label. A null [stat] is a blank cell of the same height.
  */
 @Composable
 private fun StatCell(
@@ -223,7 +248,12 @@ private fun StatCell(
     heading: Boolean = false,
 ) {
     Column(modifier.semantics(mergeDescendants = true) { if (heading) heading() }) {
-        RollingText(stat?.value, style, oneLine = true)
+        Box(contentAlignment = Alignment.BottomStart) {
+            // Holds the style's full line height, so a value that shrinks to fit (a long stop
+            // name) can't make its row shorter.
+            BasicText(" ", Modifier.clearAndSetSemantics {}, style = style, maxLines = 1)
+            if (stat != null) RollingText(stat.value, style, oneLine = true, key = stat.fact)
+        }
         Text(
             stat?.label.orEmpty(),
             style = Typography.footnote,
@@ -324,19 +354,28 @@ private fun RollingText(
     style: TextStyle,
     modifier: Modifier = Modifier,
     oneLine: Boolean = false,
+    key: Any? = null,
 ) {
     AnimatedContent(
-        text,
+        key to text,
         modifier = Modifier.clipToBounds(),
         transitionSpec = {
-            (slideInVertically(ExpressiveMotion.fastSpatial()) { it } +
+            // A new value of the same fact rolls. Another fact crossfades, so it doesn't look
+            // like a value of the one before.
+            val sameFact = initialState.first == targetState.first
+            if (sameFact) {
+                    slideInVertically(ExpressiveMotion.fastSpatial()) { it } +
+                        fadeIn(ExpressiveMotion.defaultEffects()) togetherWith
+                        slideOutVertically(ExpressiveMotion.fastSpatial()) { -it } +
+                            fadeOut(ExpressiveMotion.fastEffects())
+                } else {
                     fadeIn(ExpressiveMotion.defaultEffects()) togetherWith
-                    slideOutVertically(ExpressiveMotion.fastSpatial()) { -it } +
-                        fadeOut(ExpressiveMotion.fastEffects()))
+                        fadeOut(ExpressiveMotion.fastEffects())
+                }
                 .using(SizeTransform(clip = false) { _, _ -> ExpressiveMotion.defaultSpatial() })
         },
         label = "cardRollingText",
-    ) { value ->
+    ) { (_, value) ->
         val color = colorResource(R.color.text)
         val shown = value ?: stringResource(R.string.live_update_stat_empty)
         val hidden = if (value == null) Modifier.clearAndSetSemantics {} else Modifier
@@ -367,7 +406,7 @@ private fun RollingText(
  * icon as the tracker. The tracker glides to each new position. Screen readers get the range.
  */
 @Composable
-private fun TripProgressTrack(state: LiveUpdateState?) {
+private fun TripProgressTrack(state: LiveUpdateState?, modifier: Modifier = Modifier) {
     val routeColor =
         state?.routeColor?.let { parseRouteColor(it) }?.let { Color(it) }
             ?: colorResource(R.color.key)
@@ -375,7 +414,7 @@ private fun TripProgressTrack(state: LiveUpdateState?) {
     val fraction = state?.let { LiveUpdateProgress.fraction(it) }
     if (state == null || fraction == null) {
         LinearProgressIndicator(
-            Modifier.fillMaxWidth().height(TRACK_HEIGHT),
+            modifier.fillMaxWidth().height(TRACK_HEIGHT),
             color = routeColor,
             trackColor = trackColor,
             strokeCap = StrokeCap.Round,
@@ -394,7 +433,8 @@ private fun TripProgressTrack(state: LiveUpdateState?) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Canvas(
-        Modifier.fillMaxWidth()
+        modifier
+            .fillMaxWidth()
             .height(TRACKER_SIZE)
             .progressSemantics(state.progress.toFloat(), 0f..state.progressMax.toFloat()),
     ) {
