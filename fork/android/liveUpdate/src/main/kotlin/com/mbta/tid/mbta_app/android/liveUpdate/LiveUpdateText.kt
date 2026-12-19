@@ -42,11 +42,28 @@ data class LiveUpdateText(
     val subText: String? = null,
 )
 
-/** One of the trip page card's big numbers: [value] ("6 min") over [label] ("until boarding"). */
-data class CardStat(val value: String, val label: String)
+/**
+ * One of the trip page card's big numbers: [value] ("6 min") over [label] ("until boarding"). A
+ * null [value] is a fact the trip doesn't have (yet): the card shows a dash over the label, so the
+ * slot keeps its place.
+ */
+data class CardStat(val value: String?, val label: String)
 
-/** The trip page card's numbers, or a [message] in their place when there are none. */
-data class CardSummary(val stats: List<CardStat>, val message: String?)
+/**
+ * The trip page card's numbers, each in a fixed slot so it never moves: the [headline] (the
+ * countdown) on the first row, then the [arrival] and the [measure] (how far: stops away, the ride,
+ * stops left) side by side. A finished trip has no slots, only a [message].
+ */
+data class CardSummary(
+    val headline: CardStat?,
+    val arrival: CardStat?,
+    val measure: CardStat?,
+    val message: String?,
+) {
+    companion object {
+        fun message(message: String) = CardSummary(null, null, null, message)
+    }
+}
 
 object LiveUpdateTextFormatter {
     /** The status chip shows its text in full only up to 7 characters. */
@@ -299,27 +316,26 @@ object LiveUpdateTextFormatter {
     /**
      * The trip page card's big numbers. The page already shows the route, the direction, the next
      * stop, crowding and each stop's clock time, so the card keeps only what it doesn't: the
-     * countdown, the arrival at the destination, the time on board or the stops left. With no
-     * numbers to show (finished, or no predictions yet), [CardSummary.message] says why.
+     * countdown, the arrival at the destination, and the stops away, the time on board or the stops
+     * left.
+     *
+     * Every slot holds the same kind of fact for the whole stage, so the card's layout never
+     * changes while the trip is under way. A slot shows its fact whenever the trip has it, even if
+     * the headline repeats it, and a dash (null value) only when it doesn't. Without predictions,
+     * the headline's label says so. A finished trip has only [CardSummary.message].
      */
     fun cardSummary(state: LiveUpdateState, strings: StringLookup): CardSummary {
         val phase = state.phase
         if (phase is LiveUpdatePhase.Finished) {
-            return CardSummary(emptyList(), finishedText(phase.reason, state, strings))
+            return CardSummary.message(finishedText(phase.reason, state, strings))
         }
-        val stats =
-            if (phase == LiveUpdatePhase.Riding) ridingStats(state, strings)
-            else waitingStats(state, strings)
-        return if (stats.isEmpty()) {
-            CardSummary(emptyList(), strings.string(R.string.live_update_wait_unknown))
-        } else {
-            CardSummary(stats, null)
-        }
+        return if (phase == LiveUpdatePhase.Riding) ridingSummary(state, strings)
+        else waitingSummary(state, strings)
     }
 
-    private fun waitingStats(state: LiveUpdateState, strings: StringLookup): List<CardStat> {
+    private fun waitingSummary(state: LiveUpdateState, strings: StringLookup): CardSummary {
         val label = state.label
-        val countdown =
+        val headline =
             statTime(label, strings)?.let { time ->
                 val under =
                     when (label) {
@@ -338,41 +354,40 @@ object LiveUpdateTextFormatter {
                         else -> strings.string(R.string.live_update_stat_until_boarding)
                     }
                 CardStat(time, under)
-            }
+            } ?: noPredictions(strings)
         val destination = state.destinationStopName
         if (destination == null) {
-            val stopsAway =
-                state.stopsAway?.takeIf {
-                    it > 0 && label != LiveUpdateLabel.Boarding && label != LiveUpdateLabel.Arriving
-                }
-            return listOfNotNull(
-                countdown,
-                stopsAway?.let {
-                    CardStat(
-                        strings.string(R.string.live_update_stat_count, it),
-                        strings.plural(R.plurals.live_update_stat_stops_away, it),
-                    )
-                },
+            // The arrival slot asks for a destination, which fills it in place. While boarding
+            // there are no stops away, so the slot shows a dash.
+            val stopsAway = state.stopsAway?.takeIf { it > 0 }
+            return CardSummary(
+                headline,
+                CardStat(null, strings.string(R.string.live_update_stat_tap_to_set)),
+                CardStat(
+                    stopsAway?.let { strings.string(R.string.live_update_stat_count, it) },
+                    strings.plural(R.plurals.live_update_stat_stops_away, stopsAway ?: PLURAL_MANY),
+                ),
+                null,
             )
         }
-        return listOfNotNull(
-            countdown,
-            state.destinationArrival?.let {
-                CardStat(
-                    strings.clockTime(it),
-                    strings.string(R.string.live_update_stat_arrive_at, destination),
-                )
-            },
-            state.rideDuration?.let {
-                CardStat(durationValue(it, strings), strings.string(R.string.live_update_stat_ride))
-            },
+        return CardSummary(
+            headline,
+            CardStat(
+                state.destinationArrival?.let { strings.clockTime(it) },
+                strings.string(R.string.live_update_stat_arrive_at, destination),
+            ),
+            CardStat(
+                state.rideDuration?.let { durationValue(it, strings) },
+                strings.string(R.string.live_update_stat_ride),
+            ),
+            null,
         )
     }
 
-    private fun ridingStats(state: LiveUpdateState, strings: StringLookup): List<CardStat> {
+    private fun ridingSummary(state: LiveUpdateState, strings: StringLookup): CardSummary {
         val destination = state.destinationStopName ?: state.targetStopName
         val label = state.label
-        val countdown =
+        val headline =
             statTime(label, strings)?.let { time ->
                 val under =
                     when (label) {
@@ -383,30 +398,28 @@ object LiveUpdateTextFormatter {
                         else -> strings.string(R.string.live_update_stat_to, destination)
                     }
                 CardStat(time, under)
-            }
-        // A clock-time countdown already is the arrival time.
-        val arrival =
-            state.destinationArrival
-                ?.takeIf {
-                    label !is LiveUpdateLabel.ClockTime && label != LiveUpdateLabel.Arriving
-                }
-                ?.let {
-                    CardStat(
-                        strings.clockTime(it),
-                        strings.string(R.string.live_update_stat_arrival),
-                    )
-                }
-        val stopsLeft =
-            state.stopsLeft
-                ?.takeIf { label != LiveUpdateLabel.Arriving }
-                ?.let {
-                    CardStat(
-                        strings.string(R.string.live_update_stat_count, it),
-                        strings.plural(R.plurals.live_update_stat_stops_left, it),
-                    )
-                }
-        return listOfNotNull(countdown, arrival, stopsLeft)
+            } ?: noPredictions(strings)
+        val stopsLeft = state.stopsLeft?.coerceAtLeast(0)
+        return CardSummary(
+            headline,
+            CardStat(
+                state.destinationArrival?.let { strings.clockTime(it) },
+                strings.string(R.string.live_update_stat_arrival),
+            ),
+            CardStat(
+                stopsLeft?.let { strings.string(R.string.live_update_stat_count, it) },
+                strings.plural(R.plurals.live_update_stat_stops_left, stopsLeft ?: PLURAL_MANY),
+            ),
+            null,
+        )
     }
+
+    /** The headline before the first prediction: a dash over "Waiting for predictions". */
+    private fun noPredictions(strings: StringLookup) =
+        CardStat(null, strings.string(R.string.live_update_wait_unknown))
+
+    /** A count that picks the plural label ("stops left") for a slot without a count. */
+    private const val PLURAL_MANY = 2
 
     /**
      * The countdown as a big number: "6 min", "10:45 PM", or "Now" while boarding or arriving, so

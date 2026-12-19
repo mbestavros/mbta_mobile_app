@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -31,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
 import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.model.Vehicle.CurrentStatus.InTransitTo
+import com.mbta.tid.mbta_app.model.Vehicle.CurrentStatus.StoppedAt
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.minutes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 // A plain Application: MainApplication needs Firebase, which unit tests don't have.
 @RunWith(RobolectricTestRunner::class)
@@ -261,7 +268,10 @@ class LiveUpdateOverlayAccessibilityTest {
         setCard(destinationName = null, state = null)
 
         compose.onNodeWithText(string(R.string.live_update_placeholder_text)).assert(isHeading)
-        compose.onNodeWithText(string(R.string.live_update_card_choose_hint)).assertDoesNotExist()
+        // The empty slots' dashes aren't read.
+        compose
+            .onNodeWithText(string(R.string.live_update_stat_empty), useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     private fun openOptions() {
@@ -295,9 +305,90 @@ class LiveUpdateOverlayAccessibilityTest {
         compose
             .onNode(hasText("1") and hasText("stop away"))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
+        compose
+            .onNodeWithText(string(R.string.live_update_stat_tap_to_set))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
+    }
+
+    /** The card in each stage of a trip, with the destination name the page would pass it. */
+    private val cardStates by lazy {
+        val vehicleAt20 = f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes))
+        val anchor = checkNotNull(TrackingAnchor.from(vehicleAt20, f.request))
+        fun state(snapshot: TrackerSnapshot, request: LiveUpdateRequest = f.request) =
+            LiveUpdateStateCalculator.compute(snapshot, request, anchor, true, f.now)
+        val withDestination =
+            state(
+                f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes, 50 to 12.minutes)),
+                f.requestWithDestination,
+            )
+        val riding =
+            state(
+                f.snapshot(f.vehicle(InTransitTo, 40), mapOf(50 to 3.minutes)),
+                f.requestWithDestination,
+            )
+        val long = "Massachusetts Avenue and Harvard Street Busway"
+        listOf(
+            "no destination" to waitingState,
+            "destination" to withDestination,
+            "boarding" to state(f.snapshot(f.vehicle(StoppedAt, 30))),
+            "riding" to riding,
+            "arriving" to riding.copy(label = LiveUpdateLabel.Arriving),
+            "no predictions" to state(f.snapshot(null)),
+            "long names" to
+                withDestination
+                    .copy(boardingStopName = long, destinationStopName = long)
+                    .copy(label = LiveUpdateLabel.Boarding),
+        )
+    }
+
+    /** The height of the card's numbers in each of [cardStates], at [fontScale]. */
+    private fun cardStatsHeights(fontScale: Float): Map<String, Float> {
+        var current by mutableStateOf(cardStates.first().second)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                MyApplicationTheme {
+                    Box(Modifier.width(360.dp)) {
+                        LiveTripStatusCardContent(
+                            state = current,
+                            canPostPromoted = true,
+                            destinationName = current.destinationStopName,
+                            onClearDestination = {},
+                            onStop = {},
+                            onOpenSettings = {},
+                        )
+                    }
+                }
+            }
+        }
+        return cardStates.associate { (name, state) ->
+            current = state
+            compose.waitForIdle()
+            name to compose.onNodeWithTag(CARD_STATS_TAG).fetchSemanticsNode().boundsInRoot.height
+        }
+    }
+
+    private fun assertOneHeight(heights: Map<String, Float>) {
+        val first = heights.values.first()
+        assertTrue("$heights", heights.values.all { abs(it - first) < 0.5f })
+    }
+
+    // Native graphics: the default (legacy) mode fakes text metrics, so text never wraps and the
+    // font scale changes nothing, and these tests would pass whatever the layout did.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun cardStatsKeepOneHeightThroughTheTrip() {
+        assertOneHeight(cardStatsHeights(fontScale = 1f))
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun cardStatsKeepOneHeightAtTheLargestFontSize() {
+        assertOneHeight(cardStatsHeights(fontScale = 2f))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real text metrics, see cardStatsKeepOneHeight.
     fun cardNumbersStayOnOneLineAtTheLargestFontSize() {
         compose.setContent {
             val density = LocalDensity.current
@@ -361,7 +452,7 @@ class LiveUpdateOverlayAccessibilityTest {
         setCard(destinationName = null)
 
         compose
-            .onNodeWithText(string(R.string.live_update_card_choose_hint))
+            .onNodeWithText(string(R.string.live_update_stat_tap_to_set))
             .assert(hasNoRole)
             .assertHasNoClickAction()
         openOptions()

@@ -24,10 +24,12 @@ notification with a progress bar.
 - On the fork's trip page, a status card sits under the header, outside the scrolling list, so it
   shows at every sheet height. It shows only what the page doesn't already show (the header has
   the route and direction, the vehicle row the next stop and crowding, the list each stop's time):
-  big numbers from `LiveUpdateTextFormatter.cardSummary` (the countdown, the arrival at the
-  destination, the ride or the stops left), the notification's progress bar (its segments and
-  points, and the vehicle's mode icon as the tracker), and "Tap a stop to choose where you get off"
-  without a destination. Tap a later stop in upstream's list, or its pin on the map: a menu offers
+  big numbers from `LiveUpdateTextFormatter.cardSummary` in fixed places (the countdown on the
+  first row, then the arrival and the stops away, the ride or the stops left in two equal halves;
+  a dash where the trip has no value yet, and "tap where you get off" in the arrival's place
+  without a destination), and the notification's progress bar (its segments and points, and the
+  vehicle's mode icon as the tracker). Every number and label is one line, so the card keeps one
+  height while the trip is under way. Tap a later stop in upstream's list, or its pin on the map: a menu offers
   "Set as destination" (or "Clear destination" on the current destination) and "View stop
   details". The card's ⋮ button holds "Clear destination" (with a destination) and "Stop
   tracking". "Stop tracking" shows a snackbar with Undo, which tracks the same trip and
@@ -109,7 +111,7 @@ The feature does not change upstream. Everything is in this folder:
 | `LiveTripStopFilter` | `TripStopsMapViewModel` wraps the page's `MapViewModel` so `HomeMapView` gets a `TripStopsLayerManager`. After each `addLayers` with `StopLayerGenerator.State.TripDetails`, it sets each stop layer's filter to upstream's generated filter and the trip's station IDs. Before the trip's stops load, it changes nothing. |
 | `LiveTripPageLifecycle` | Each trip page's own `LifecycleOwner`, provided as `LocalLifecycleOwner` around the page. It follows `MainActivity`'s and is destroyed when the page leaves, so whatever waits for ON_DESTROY (Mapbox's view annotations) lets go of the closed page. |
 | `LiveTripDestination` | `destinationFor` maps a tapped station to the trip's first visit after boarding that the vehicle hasn't reached, and `StopActionSheet` is the "Set as destination" / "View stop details" menu. `LiveTripRoute` opens it for a tap on a list row or a map pin. |
-| `LiveTripStatusCard` | The status card on the fork's trip page: big numbers (`cardSummary`) and the progress track, the promoted-notification warning, and a ⋮ menu with "Clear destination" and "Stop tracking". |
+| `LiveTripStatusCard` | The status card on the fork's trip page: big numbers (`cardSummary`, in a fixed headline + two-cell grid) and the progress track, the promoted-notification warning, and a ⋮ menu with "Clear destination" and "Stop tracking". |
 | `LiveUpdateProgress` | The progress bar's segments, points and tracker rule, shared by the notification's `ProgressStyle` and the status card |
 | `ExpressiveMotion` | Material 3 Expressive springs and the press shape morph for the fork's controls |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |
@@ -237,7 +239,8 @@ Test on a phone:
    each of the card's numbers with its label, the ⋮ button ("Tracking options"), and its "Clear
    destination" (with the stop name) and "Stop tracking" items read their labels. At the largest
    font size, check that each of the card's numbers stays on one line (it shrinks to fit), and
-   that while boarding or arriving the first number reads "Now".
+   that while boarding or arriving the first number reads "Now". Pick a destination, then clear
+   it: the arrival's place fills in and empties without the card changing height.
 4. Go to Favorites, Nearby and More. Check that the bar shows the trip's status above the tabs.
    Before the vehicle departs, tap it. Check that stop details opens at the boarding station with
    the trip selected. From More, the app restarts its screen first. It must not close. Check that

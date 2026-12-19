@@ -252,3 +252,28 @@ controls now follow Material 3 Expressive in upstream's colors:
   a clock time long. Each value is also one line with `TextAutoSize.StepBased` (down to 18 sp), so
   a narrow phone or a large font size shrinks it instead of wrapping it. Labels still wrap to two
   lines.
+
+## Revision 4 (2026-12-19): fixed places for the card's numbers
+- **Problem.** The numbers sat in a `FlowRow` with 2-line labels, so the card had one row or two
+  depending on how wide the text was. `cardSummary` returned a list and dropped facts by state,
+  so the others moved up a place, and a roll animation could turn one kind of fact into another.
+  The "Tap a stop…" hint row also came and went with the destination.
+- **Layout.** A headline row (the countdown, full width beside ⋮), then two equal cells
+  (`weight(1f)`): the arrival on the start side, the measure (stops away, the ride, or stops
+  left) on the end side. Every value is one line (auto-size), every label one line (ellipsis;
+  screen readers hear it in full). The grid's height depends only on the font scale.
+- **Slots, not a list.** `CardSummary(headline, arrival, measure, message)`, and
+  `CardStat.value` is nullable. A slot shows its fact whenever the trip has it, even if the
+  headline repeats it ("Now / arriving at E" keeps the arrival time and the stops left), and a
+  dash only when it doesn't. Screen readers skip the dash.
+  - Waiting, no destination: countdown | – "tap where you get off" | stops away (– while boarding).
+  - Waiting, destination: countdown | arrival "arrive at E" | ride.
+  - Riding: countdown "to E" | arrival | stops left.
+  - No predictions: all dashes, with "Waiting for predictions" under the headline, so the card
+    doesn't jump when the first one arrives. Loading looks the same. Finished: just the message.
+- **The hint row is gone.** Its job moved into the arrival cell, which a destination fills in
+  place.
+- **Tests.** `cardStatsKeepOneHeight…` renders 7 states (long stop names too) at font scale 1
+  and 2 and checks one height. These and the one-line test run under Robolectric's
+  `GraphicsMode.NATIVE`: the default legacy mode fakes text metrics, so text never wraps there
+  and a layout test passes whatever the layout does (a mutation check proved it).

@@ -21,14 +21,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -58,10 +56,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -114,8 +114,8 @@ internal fun LiveTripStatusCard(
  *
  * The page around it already shows the route, the direction, the next stop, crowding and each
  * stop's time, so the card shows only what's new: big numbers from
- * [LiveUpdateTextFormatter.cardSummary] and the journey's progress. Clear destination and Stop
- * tracking are used rarely, so they sit in a ⋮ menu ([OptionsMenu]).
+ * [LiveUpdateTextFormatter.cardSummary] ([StatsGrid]) and the journey's progress. Clear destination
+ * and Stop tracking are used rarely, so they sit in a ⋮ menu ([OptionsMenu]).
  *
  * The page behind it is the route color, so the card is white like upstream's trip list cards, with
  * larger corners and type that mark it as the page's hero. Route color is the accent: the progress
@@ -142,37 +142,42 @@ internal fun LiveTripStatusCardContent(
                 backgroundColor = colorResource(R.color.fill3),
                 borderRadius = CARD_CORNER_RADIUS,
             )
-            // Rows that come and go (the hint, the warning, a stat) spring the card to its height.
+            // Rows that come and go (the warning, the numbers once the trip ends) spring the card
+            // to its height.
             .animateContentSize(ExpressiveMotion.defaultSpatial())
             .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.weight(1f).padding(top = 4.dp)) {
-                val stats = summary?.stats.orEmpty()
-                if (stats.isEmpty()) {
+        val message = summary?.message
+        if (message != null) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.weight(1f).padding(top = 4.dp)) {
                     RollingText(
-                        summary?.message ?: stringResource(R.string.live_update_placeholder_text),
+                        message,
                         Typography.title3Semibold,
                         Modifier.semantics { heading() },
                     )
-                } else {
-                    Stats(stats)
                 }
+                OptionsMenu(destinationName, onClearDestination, onStop)
             }
-            OptionsMenu(destinationName, onClearDestination, onStop)
+        } else {
+            // While loading, the grid already has its shape, so the first state doesn't move it.
+            StatsGrid(
+                summary
+                    ?: CardSummary(
+                        CardStat(null, stringResource(R.string.live_update_placeholder_text)),
+                        CardStat(null, ""),
+                        CardStat(null, ""),
+                        null,
+                    ),
+            ) {
+                OptionsMenu(destinationName, onClearDestination, onStop)
+            }
         }
-        // Under the numbers: the progress track, the destination hint and the settings nudge. The
-        // ⋮ button's row has less end padding, so these add their own.
+        // Under the numbers: the progress track and the settings nudge. The ⋮ button's row has
+        // less end padding, so these add their own.
         Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TripProgressTrack(state)
-            if (destinationName == null && state != null) {
-                Text(
-                    stringResource(R.string.live_update_card_choose_hint),
-                    style = Typography.footnote,
-                    color = secondaryTextColor(),
-                )
-            }
             if (!canPostPromoted) {
                 WarningRow(stringResource(R.string.live_update_card_enable), onOpenSettings)
             }
@@ -181,37 +186,51 @@ internal fun LiveTripStatusCardContent(
 }
 
 /**
- * The card's big numbers, side by side, wrapping at large font sizes. The first is the most
- * important (the countdown), so it's larger, it's the card's heading, and a new value rolls into
- * place. Each number and its label read as one item to screen readers.
+ * The card's big numbers in fixed places: the headline (the countdown) on the first row beside
+ * [menu], then the arrival and the measure in two equal halves. Every value and label is one line,
+ * so the grid's height depends on the font size only, never on the text, and a slot never moves
+ * because its neighbor is wider or missing.
  */
 @Composable
-private fun Stats(stats: List<CardStat>) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        stats.forEachIndexed { index, stat ->
-            val first = index == 0
-            Column(
-                Modifier.widthIn(max = STAT_MAX_WIDTH).semantics(mergeDescendants = true) {
-                    if (first) heading()
-                },
-            ) {
-                RollingText(
-                    stat.value,
-                    if (first) Typography.title1Bold else Typography.title2Bold,
-                    oneLine = true,
-                )
-                Text(
-                    stat.label,
-                    style = Typography.footnote,
-                    color = secondaryTextColor(),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+private fun StatsGrid(summary: CardSummary, menu: @Composable () -> Unit) {
+    Column(Modifier.testTag(CARD_STATS_TAG), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            StatCell(
+                summary.headline,
+                Typography.title1Bold,
+                Modifier.weight(1f).padding(top = 4.dp),
+                heading = true,
+            )
+            menu()
         }
+        // The ⋮ button's row has less end padding, so this row adds its own.
+        Row(Modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            StatCell(summary.arrival, Typography.title2Bold, Modifier.weight(1f))
+            StatCell(summary.measure, Typography.title2Bold, Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * A big number over its label, read as one item by screen readers. A new value rolls into place. A
+ * missing value is a dash that screen readers skip, so they hear only the label.
+ */
+@Composable
+private fun StatCell(
+    stat: CardStat?,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    heading: Boolean = false,
+) {
+    Column(modifier.semantics(mergeDescendants = true) { if (heading) heading() }) {
+        RollingText(stat?.value, style, oneLine = true)
+        Text(
+            stat?.label.orEmpty(),
+            style = Typography.footnote,
+            color = secondaryTextColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -291,17 +310,17 @@ private val TRACK_GAP = 4.dp
 private val POINT_RADIUS = 5.dp
 private val TRACKER_SIZE = 26.dp
 private val TRACKER_ICON_SIZE = 14.dp
-private val STAT_MAX_WIDTH = 180.dp
+internal const val CARD_STATS_TAG = "liveTripCardStats"
 private val STAT_MIN_FONT_SIZE = 18.sp
 
 /**
  * Text that rolls a new value up into place, so the countdown visibly ticks. With [oneLine], the
  * text never wraps: it shrinks (down to [STAT_MIN_FONT_SIZE]) to fit, so a long value at a large
- * font size can't make the card tall.
+ * font size can't make the card tall. A null [text] is a dash, hidden from screen readers.
  */
 @Composable
 private fun RollingText(
-    text: String,
+    text: String?,
     style: TextStyle,
     modifier: Modifier = Modifier,
     oneLine: Boolean = false,
@@ -317,12 +336,14 @@ private fun RollingText(
                 .using(SizeTransform(clip = false) { _, _ -> ExpressiveMotion.defaultSpatial() })
         },
         label = "cardRollingText",
-    ) { shown ->
+    ) { value ->
         val color = colorResource(R.color.text)
+        val shown = value ?: stringResource(R.string.live_update_stat_empty)
+        val hidden = if (value == null) Modifier.clearAndSetSemantics {} else Modifier
         if (oneLine) {
             BasicText(
                 shown,
-                modifier = modifier,
+                modifier = modifier.then(hidden),
                 style = style.copy(color = color),
                 maxLines = 1,
                 softWrap = false,
@@ -335,7 +356,7 @@ private fun RollingText(
                     ),
             )
         } else {
-            Text(shown, style = style, color = color, modifier = modifier)
+            Text(shown, style = style, color = color, modifier = modifier.then(hidden))
         }
     }
 }

@@ -62,6 +62,7 @@ class LiveUpdateTextTest {
                 R.string.live_update_stat_boarding to "boarding",
                 R.string.live_update_stat_hours to "%1\$d hr %2\$d min",
                 R.string.live_update_stat_count to "%1\$d",
+                R.string.live_update_stat_tap_to_set to "tap where you get off",
             )
 
         private val plurals =
@@ -185,19 +186,32 @@ class LiveUpdateTextTest {
 
     // The trip page card's numbers
 
-    private fun stats(state: LiveUpdateState) =
-        LiveUpdateTextFormatter.cardSummary(state, strings).stats.map { it.value to it.label }
+    private fun summary(state: LiveUpdateState) =
+        LiveUpdateTextFormatter.cardSummary(state, strings)
+
+    /** The card's three slots as (value, label), in reading order: headline, arrival, measure. */
+    private fun slots(state: LiveUpdateState) =
+        summary(state).let { s ->
+            listOf(s.headline, s.arrival, s.measure).map { it?.value to it?.label }
+        }
 
     @Test
-    fun `card while waiting without a destination counts down and counts stops`() {
+    fun `card while waiting without a destination asks for one in the arrival slot`() {
         val state = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
 
-        assertEquals(listOf("4 min" to "until boarding", "1" to "stop away"), stats(state))
-        assertNull(LiveUpdateTextFormatter.cardSummary(state, strings).message)
+        assertEquals(
+            listOf(
+                "4 min" to "until boarding",
+                null to "tap where you get off",
+                "1" to "stop away",
+            ),
+            slots(state),
+        )
+        assertNull(summary(state).message)
     }
 
     @Test
-    fun `card while waiting with a destination adds the arrival and the ride`() {
+    fun `card while waiting with a destination fills the arrival and the ride`() {
         val state =
             state(
                 f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes, 50 to 12.minutes)),
@@ -206,7 +220,7 @@ class LiveUpdateTextTest {
 
         assertEquals(
             listOf("4 min" to "until boarding", "9:30 AM" to "arrive at E", "8 min" to "ride"),
-            stats(state),
+            slots(state),
         )
     }
 
@@ -219,7 +233,7 @@ class LiveUpdateTextTest {
                     mapOf(30 to 4.minutes),
                 ),
             )
-        val shown = stats(state).flatMap { listOf(it.first, it.second) }.joinToString()
+        val shown = slots(state).flatMap { listOf(it.first, it.second) }.joinToString()
 
         for (repeated in listOf("Red Line", "Alewife", "Not crowded", "Next")) {
             assertTrue("$repeated in $shown", repeated !in shown)
@@ -227,17 +241,28 @@ class LiveUpdateTextTest {
     }
 
     @Test
-    fun `card while boarding says now and names the stop`() {
+    fun `card while boarding says now, names the stop, and keeps the other slots`() {
         val state = state(f.snapshot(f.vehicle(StoppedAt, 30)))
 
-        assertEquals(listOf("Now" to "boarding at C"), stats(state))
+        assertEquals(
+            listOf(
+                "Now" to "boarding at C",
+                null to "tap where you get off",
+                null to "stops away",
+            ),
+            slots(state),
+        )
     }
 
     @Test
-    fun `card while riding into the destination says now`() {
+    fun `card while riding into the destination says now and keeps the arrival and stops left`() {
         val state = riding(50, 2.minutes).copy(label = LiveUpdateLabel.Arriving)
+        val (headline, arrival, measure) = slots(state)
 
-        assertEquals(listOf("Now" to "arriving at E"), stats(state))
+        assertEquals("Now" to "arriving at E", headline)
+        assertEquals("9:30 AM" to "arrival", arrival)
+        assertTrue("$measure", measure.first != null)
+        assertTrue("$measure", measure.second in setOf("stop left", "stops left"))
     }
 
     @Test
@@ -251,7 +276,9 @@ class LiveUpdateTextTest {
             )
 
         for (state in states) {
-            for ((value, _) in stats(state)) assertTrue(value, value.length <= 8)
+            for ((value, _) in slots(state)) {
+                if (value != null) assertTrue(value, value.length <= 8)
+            }
         }
     }
 
@@ -259,15 +286,23 @@ class LiveUpdateTextTest {
     fun `card with only a clock time says when boarding is`() {
         val state = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 90.minutes)))
 
-        assertEquals("9:30 AM" to "boarding", stats(state).first())
+        assertEquals("9:30 AM" to "boarding", slots(state).first())
     }
 
     @Test
     fun `card while riding counts down to the destination, then the arrival and stops left`() {
         assertEquals(
             listOf("3 min" to "to E", "9:30 AM" to "arrival", "2" to "stops left"),
-            stats(riding(40, 3.minutes)),
+            slots(riding(40, 3.minutes)),
         )
+    }
+
+    @Test
+    fun `card while riding toward a clock time still shows the arrival`() {
+        val state =
+            riding(40, 3.minutes).copy(label = LiveUpdateLabel.ClockTime(f.now + 90.minutes))
+
+        assertEquals("9:30 AM" to "arrival", slots(state)[1])
     }
 
     @Test
@@ -279,26 +314,26 @@ class LiveUpdateTextTest {
                 )
                 .copy(rideDuration = 75.minutes)
 
-        assertEquals("1 hr 15 min" to "ride", stats(state).last())
+        assertEquals("1 hr 15 min" to "ride", slots(state).last())
     }
 
     @Test
-    fun `card without any numbers says it is waiting`() {
-        val summary = LiveUpdateTextFormatter.cardSummary(state(f.snapshot(null)), strings)
+    fun `card without predictions keeps its slots, with dashes`() {
+        val summary = summary(state(f.snapshot(null)))
 
-        assertEquals(emptyList<CardStat>(), summary.stats)
-        assertEquals("Waiting for predictions", summary.message)
+        assertNull(summary.message)
+        assertEquals(CardStat(null, "Waiting for predictions"), summary.headline)
+        assertNull(summary.arrival?.value)
+        assertNull(summary.measure?.value)
     }
 
     @Test
-    fun `card when finished shows why, without numbers`() {
+    fun `card when finished shows why, without slots`() {
         val state =
             state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
                 .copy(phase = LiveUpdatePhase.Finished(FinishReason.TripEnded))
-        val summary = LiveUpdateTextFormatter.cardSummary(state, strings)
 
-        assertEquals(emptyList<CardStat>(), summary.stats)
-        assertEquals("Trip complete", summary.message)
+        assertEquals(CardSummary.message("Trip complete"), summary(state))
     }
 
     // Riding

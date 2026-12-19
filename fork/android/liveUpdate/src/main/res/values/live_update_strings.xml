@@ -80,7 +80,6 @@
     <string name="live_update_card_clear">Clear destination</string>
     <!-- Read by screen readers for the "Clear destination" button. %1$s is the chosen destination stop. -->
     <string name="live_update_card_clear_destination">Clear destination (%1$s)</string>
-    <string name="live_update_card_choose_hint">Tap a stop to choose where you get off</string>
     <string name="live_update_card_stop">Stop tracking</string>
     <string name="live_update_card_enable">Turn on Live Updates in settings</string>
     <!-- Read by screen readers for the card's ⋮ button, which holds Clear destination and Stop tracking. -->
@@ -119,6 +118,10 @@
     <string name="live_update_stat_hours">%1$d hr %2$d min</string>
     <!-- A number of stops, such as "3". -->
     <string name="live_update_stat_count">%1$d</string>
+    <!-- Under a dash in the card's arrival slot when there is no destination: a tap on a stop of the page picks it. -->
+    <string name="live_update_stat_tap_to_set">tap where you get off</string>
+    <!-- A big number the trip doesn't have yet, such as the arrival before a destination is picked. -->
+    <string name="live_update_stat_empty">–</string>
     <string name="live_update_stopped">Stopped tracking</string>
     <string name="live_update_undo">Undo</string>
 
