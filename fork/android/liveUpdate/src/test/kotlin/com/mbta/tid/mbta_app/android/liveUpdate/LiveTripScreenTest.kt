@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -14,11 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -30,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -98,6 +105,7 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 // A plain Application: MainApplication needs Firebase, which unit tests don't have.
@@ -185,6 +193,7 @@ class LiveTripScreenTest {
         map: (@Composable (PaddingValues, AlertsStreamDataResponse?) -> Unit)? = null,
         bannerState: ErrorBannerViewModel.State = ErrorBannerViewModel.State(),
         tripState: TripDetailsViewModel.State = TripDetailsViewModel.State(),
+        status: @Composable () -> Unit = {},
     ): Calls {
         val calls = Calls()
         val tripDetailsVM =
@@ -217,11 +226,43 @@ class LiveTripScreenTest {
                     errorBannerViewModel = errorBanner,
                     allAlerts = null,
                     map = map,
+                    status = status,
                 )
             }
         }
         compose.waitForIdle()
         return calls
+    }
+
+    @Test
+    fun `the status slot sits between the header and the stop list, outside the list`() {
+        val vehicle = f.vehicle(Vehicle.CurrentStatus.StoppedAt, 10)
+        val sinceFixture = EasternTimeInstant.now() - f.now
+        val arrivals = (2..5).associate { it * 10 to sinceFixture + (it * 2).minutes }
+        val tripState =
+            TripDetailsViewModel.State(
+                tripData = TripData(filter, f.trip, null, null, vehicle),
+                stopList = f.snapshot(vehicle, arrivals).stopList,
+                context = TripDetailsViewModel.Context.TripDetails,
+            )
+        render(
+            tripState = tripState,
+            status = { Box(Modifier.fillMaxWidth().height(40.dp).testTag("status")) },
+        )
+
+        val header =
+            compose
+                .onAllNodes(isHeading() and hasText("Alewife", substring = true))
+                .onFirst()
+                .getUnclippedBoundsInRoot()
+        val status = compose.onNodeWithTag("status").getUnclippedBoundsInRoot()
+        val firstStop = compose.onAllNodesWithText("D").onFirst().getUnclippedBoundsInRoot()
+        assertTrue(status.top >= header.bottom)
+        assertTrue(firstStop.top >= status.bottom)
+        // Outside the scrolling list, which the stops are in.
+        val inScroll = hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
+        compose.onAllNodes(hasText("D") and inScroll).onFirst().assertExists()
+        compose.onNode(hasTestTag("status") and inScroll).assertDoesNotExist()
     }
 
     @Test
@@ -352,6 +393,45 @@ class LiveTripScreenTest {
     }
 
     @Test
+    fun `after tracking ends, the page stays on the last tracked destination`() {
+        val controller = LiveUpdateController(RuntimeEnvironment.getApplication())
+        val vehicle = f.vehicle(Vehicle.CurrentStatus.InTransitTo, 20)
+        // Opened without a destination. The rider then picked E.
+        controller.publish(LiveUpdateSession(f.requestWithDestination, f.snapshot(vehicle)))
+        val calls = Calls()
+        val retargets = mutableListOf<LiveUpdateRequest>()
+        val pageVM =
+            MockTripDetailsPageViewModel(TripDetailsPageViewModel.State(null, f.trip)).apply {
+                onSetFilter = { calls.pageFilters += it }
+            }
+        compose.setContent {
+            MyApplicationTheme {
+                LiveTripRoute(
+                    f.request,
+                    vehicleId = "v1",
+                    onBack = {},
+                    onOpenStop = {},
+                    onRetarget = { retargets += it },
+                    controller = controller,
+                    connection = connection(),
+                    viewModels = MockTripDetailsViewModel() to pageVM,
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        // Stop tracking.
+        controller.clear()
+        compose.waitForIdle()
+
+        val expected = LiveUpdateDeepLink.tripPageFilter(f.requestWithDestination, "v1", f.global)
+        val opened = LiveUpdateDeepLink.tripPageFilter(f.request, "v1", f.global)
+        assertTrue(expected != opened)
+        assertEquals(listOf(expected), calls.pageFilters.filterNotNull().distinct())
+        assertEquals(listOf(f.requestWithDestination), retargets)
+    }
+
+    @Test
     fun `a tap on a later stop of the tracked trip offers it as the destination`() {
         val controller = LiveUpdateController(RuntimeEnvironment.getApplication())
         val vehicle = f.vehicle(Vehicle.CurrentStatus.StoppedAt, 10)
@@ -417,6 +497,62 @@ class LiveTripScreenTest {
         assertEquals(40, request?.destinationStopSequence)
     }
 
+    @Test
+    fun `Stop tracking keeps the session, and Undo in the snackbar restores it`() {
+        val app = RuntimeEnvironment.getApplication()
+        val controller = LiveUpdateController(app)
+        val request = f.requestWithDestination
+        controller.publish(LiveUpdateSession(request))
+        compose.setContent {
+            MyApplicationTheme {
+                LiveTripRoute(
+                    request,
+                    vehicleId = "v1",
+                    onBack = {},
+                    onOpenStop = {},
+                    controller = controller,
+                    connection = connection(),
+                    viewModels = MockTripDetailsViewModel() to MockTripDetailsPageViewModel(),
+                )
+            }
+        }
+        compose.waitForIdle()
+        shadowOf(app).clearStartedServices()
+
+        compose
+            .onNodeWithContentDescription(string(R.string.live_update_card_options))
+            .performClick()
+        compose.onNodeWithText(string(R.string.live_update_card_stop)).performClick()
+        compose.waitForIdle()
+
+        // The card's stop asks the service to keep the session for Undo.
+        assertEquals(
+            LiveUpdateService.ACTION_STOP_UNDOABLE,
+            shadowOf(app).nextStartedService?.action,
+        )
+        // The service ends tracking.
+        controller.clear()
+        compose.waitUntil(5_000) {
+            compose
+                .onAllNodesWithText(string(R.string.live_update_stopped))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        compose
+            .onNodeWithText(string(R.string.live_update_undo))
+            .assertHasClickAction()
+            .assertIsEnabled()
+            .performClick()
+        compose.waitForIdle()
+
+        // Undo restores the kept session instead of starting a new one.
+        val undo = shadowOf(app).nextStartedService
+        assertEquals(LiveUpdateService.ACTION_UNDO_STOP, undo?.action)
+        assertEquals(request, undo?.let { LiveUpdateRequest.readFrom(it) })
+        assertEquals(request, controller.session.value?.request)
+    }
+
     private fun tapRow(text: String) {
         compose
             .onAllNodes(hasText(text) and hasClickAction())
@@ -442,8 +578,9 @@ class LiveTripScreenTest {
     fun `the trip page's status card menu offers to stop tracking and hands back the request`() {
         val stopped = mutableListOf<LiveUpdateRequest>()
         renderStatus(LiveUpdateSession(f.request)) { stopped += it }
+        shadowOf(RuntimeEnvironment.getApplication()).clearStartedServices()
 
-        // Stop tracking is in the card's ⋮ menu, not in plain view.
+        // Stop tracking is in the card's ⋯ menu, not in plain view.
         compose.onNodeWithText(string(R.string.live_update_card_stop)).assertDoesNotExist()
         compose
             .onNodeWithContentDescription(string(R.string.live_update_card_options))
@@ -457,6 +594,10 @@ class LiveTripScreenTest {
         compose.waitForIdle()
 
         assertEquals(listOf(f.request), stopped)
+        assertEquals(
+            LiveUpdateService.ACTION_STOP_UNDOABLE,
+            shadowOf(RuntimeEnvironment.getApplication()).nextStartedService?.action,
+        )
     }
 
     @Test

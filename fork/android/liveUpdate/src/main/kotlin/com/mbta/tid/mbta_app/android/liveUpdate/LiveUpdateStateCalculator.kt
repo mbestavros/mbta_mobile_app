@@ -47,34 +47,67 @@ data class TrackingAnchor(
     companion object {
         const val UNITS_PER_STOP = 2
 
-        /** Returns null if the boarding stop is not in the remaining stops. */
+        /**
+         * Returns null if the boarding stop is not in the remaining stops and the vehicle is not
+         * stopped at it.
+         */
         fun from(snapshot: TrackerSnapshot, request: LiveUpdateRequest): TrackingAnchor? {
             val stops = snapshot.stopList.stops
-            val boarding =
-                request.stopSequence?.let { sequence ->
-                    stops.firstOrNull { it.stopSequence == sequence }
-                }
-                    ?: snapshot.stopList
-                        .splitForTarget(request.stopId, request.stopSequence, snapshot.global)
-                        .targetStop
-                    ?: return null
-
+            val global = snapshot.global
             val vehicle = snapshot.vehicleOnTrip
             val startSequence =
                 vehicle?.currentStopSequence?.takeIf {
                     vehicle.currentStatus == Vehicle.CurrentStatus.StoppedAt
                 }
+            val boarding: Pair<Int, String> =
+                (request.stopSequence?.let { sequence ->
+                        stops.firstOrNull { it.stopSequence == sequence }
+                    }
+                        ?: snapshot.stopList
+                            .splitForTarget(request.stopId, request.stopSequence, global)
+                            .targetStop)
+                    ?.let { it.stopSequence to it.stop.resolveParent(global).name }
+                    ?: stoppedAtBoarding(snapshot, request, startSequence)
+                    ?: return null
+
             val sequences =
                 (listOfNotNull(startSequence) + stops.map { it.stopSequence }).distinct().sorted()
-            val names = stops.associate {
-                it.stopSequence to it.stop.resolveParent(snapshot.global).name
-            }
+            val names =
+                stops.associate { it.stopSequence to it.stop.resolveParent(global).name } + boarding
             return TrackingAnchor(
-                boardingStopSequence = boarding.stopSequence,
-                boardingStopName = boarding.stop.resolveParent(snapshot.global).name,
+                boardingStopSequence = boarding.first,
+                boardingStopName = boarding.second,
                 sequences = sequences,
                 stopNames = names,
             )
+        }
+
+        /**
+         * [TripDetailsStopList.fromPieces] drops the stop that the vehicle is stopped at, so a
+         * vehicle waiting at the boarding stop (a train at its origin terminal, say) leaves no
+         * boarding entry. Matches it by the request's stop sequence, or else by station, and
+         * returns its sequence and name.
+         */
+        private fun stoppedAtBoarding(
+            snapshot: TrackerSnapshot,
+            request: LiveUpdateRequest,
+            stoppedSequence: Int?,
+        ): Pair<Int, String>? {
+            stoppedSequence ?: return null
+            val global = snapshot.global
+            val vehicleStop = snapshot.vehicleOnTrip?.stopId?.let { global.getStop(it) }
+            val requestStop = global.getStop(request.stopId)
+            val matches =
+                if (request.stopSequence != null) {
+                    request.stopSequence == stoppedSequence
+                } else {
+                    vehicleStop != null &&
+                        requestStop != null &&
+                        vehicleStop.resolveParent(global).id == requestStop.resolveParent(global).id
+                }
+            if (!matches) return null
+            val name = (vehicleStop ?: requestStop)?.resolveParent(global)?.name ?: return null
+            return stoppedSequence to name
         }
     }
 }

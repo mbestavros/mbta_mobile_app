@@ -226,12 +226,9 @@ object LiveUpdateTextFormatter {
         choosingDestination: Boolean,
     ): Pair<String, String?> {
         if (state == null) return strings.string(R.string.live_update_placeholder_text) to null
+        // The service never publishes a finished trip, so the bar has no finished state.
         val second =
-            if (
-                choosingDestination &&
-                    state.destinationStopName == null &&
-                    state.phase !is LiveUpdatePhase.Finished
-            ) {
+            if (choosingDestination && state.destinationStopName == null) {
                 strings.string(R.string.live_update_overlay_choose_destination)
             } else {
                 subText(state, strings)

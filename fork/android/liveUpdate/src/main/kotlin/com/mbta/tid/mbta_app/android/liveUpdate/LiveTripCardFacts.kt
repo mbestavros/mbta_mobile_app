@@ -66,17 +66,12 @@ data class CardStat(val fact: CardFact, val value: String?, val labels: List<Str
 
 /**
  * The card's facts: the [primary] fact and [SECONDARY] [secondary] ones, left to right, each null
- * when there is nothing for it. A finished trip has only a [message].
+ * when there is nothing for it. The service never publishes a finished trip, so the card has no
+ * finished state.
  */
-data class CardSummary(
-    val primary: CardStat?,
-    val secondary: List<CardStat?>,
-    val message: String? = null,
-) {
+data class CardSummary(val primary: CardStat?, val secondary: List<CardStat?>) {
     companion object {
         const val SECONDARY = 2
-
-        fun message(message: String) = CardSummary(null, emptyList(), message)
     }
 }
 
@@ -171,12 +166,6 @@ object CardFacts {
      * importance, and empty slots go last.
      */
     fun summary(state: LiveUpdateState, strings: StringLookup): CardSummary {
-        val phase = state.phase
-        if (phase is LiveUpdatePhase.Finished) {
-            return CardSummary.message(
-                LiveUpdateTextFormatter.finishedText(phase.reason, state, strings),
-            )
-        }
         val stage = JourneyStage.of(state) ?: return CardSummary(null, emptySecondary())
         fun pick(line: CardLine, count: Int): List<CardStat> =
             catalog

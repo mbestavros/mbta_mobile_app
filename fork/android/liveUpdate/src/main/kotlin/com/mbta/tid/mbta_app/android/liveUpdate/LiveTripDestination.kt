@@ -81,13 +81,14 @@ internal fun destinationFor(stationId: String, session: LiveUpdateSession): Dest
 
 /**
  * What a tap on a stop of the tracked trip offers on the trip page: get off there, or open the
- * stop's details as upstream does.
+ * stop's details as upstream does. The current destination offers to clear it, if [canClear].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StopActionSheet(
     stopName: String,
     isDestination: Boolean,
+    canClear: Boolean,
     onSetDestination: () -> Unit,
     onClearDestination: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -102,6 +103,7 @@ internal fun StopActionSheet(
         StopActionContent(
             stopName,
             isDestination,
+            canClear,
             onSetDestination,
             onClearDestination,
             onOpenDetails,
@@ -113,6 +115,7 @@ internal fun StopActionSheet(
 internal fun StopActionContent(
     stopName: String,
     isDestination: Boolean,
+    canClear: Boolean,
     onSetDestination: () -> Unit,
     onClearDestination: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -126,21 +129,24 @@ internal fun StopActionContent(
             style = Typography.headlineSemibold,
             modifier = Modifier.semantics { heading() },
         )
-        // The tracked destination offers to clear it; other stops offer to become it. Upstream's
-        // contrast colors, not key blue, which clashes with the route-colored page.
-        Button(
-            onClick = if (isDestination) onClearDestination else onSetDestination,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 45.dp),
-            shape = RoundedCornerShape(8.dp),
-            colors = ButtonDefaults.contrast(),
-        ) {
-            Text(
-                stringResource(
-                    if (isDestination) R.string.live_update_card_clear
-                    else R.string.live_update_stop_set_destination,
-                ),
-                style = Typography.bodySemibold,
-            )
+        // The tracked destination offers to clear it (not while riding: see
+        // canClearDestination); other stops offer to become it. Upstream's contrast colors, not
+        // key blue, which clashes with the route-colored page.
+        if (!isDestination || canClear) {
+            Button(
+                onClick = if (isDestination) onClearDestination else onSetDestination,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 45.dp),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.contrast(),
+            ) {
+                Text(
+                    stringResource(
+                        if (isDestination) R.string.live_update_card_clear
+                        else R.string.live_update_stop_set_destination,
+                    ),
+                    style = Typography.bodySemibold,
+                )
+            }
         }
         OutlinedButton(
             onClick = onOpenDetails,

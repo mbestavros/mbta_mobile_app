@@ -99,7 +99,8 @@ import org.koin.core.scope.Scope
 /**
  * The trip page of [LiveTripLayer] for the trip it was opened for. While that trip is tracked, the
  * page follows the session: a new destination retargets it, and a new vehicle on the trip is
- * followed.
+ * followed. Once tracking ends, the page keeps the last tracked request, and [onRetarget] hands
+ * each new one to the layer, so its saved state keeps it too.
  */
 @Composable
 internal fun LiveTripRoute(
@@ -107,6 +108,7 @@ internal fun LiveTripRoute(
     vehicleId: String?,
     onBack: () -> Unit,
     onOpenStop: (String) -> Unit,
+    onRetarget: (LiveUpdateRequest) -> Unit = {},
     controller: LiveUpdateController = koinInject(),
     globalRepository: IGlobalRepository = koinInject(),
     connection: LiveTripConnection = rememberLiveTripConnection(),
@@ -133,7 +135,17 @@ internal fun LiveTripRoute(
             }
         }
     val global by globalRepository.state.collectAsState()
-    val currentRequest = tracked?.request ?: request
+    // After "Stop tracking" or a finish, stay on the last tracked request (its destination), not
+    // the one the page was opened with, so the page doesn't jump back and reload.
+    val trackedRequest = tracked?.request
+    var lastTrackedRequest by remember(request.tripId) { mutableStateOf<LiveUpdateRequest?>(null) }
+    LaunchedEffect(trackedRequest) {
+        if (trackedRequest != null) {
+            lastTrackedRequest = trackedRequest
+            onRetarget(trackedRequest)
+        }
+    }
+    val currentRequest = trackedRequest ?: lastTrackedRequest ?: request
 
     // Keep the last vehicle known: a vehicle missing from one update must not reload the page.
     // Start from the latest one, so the page doesn't load the intent's vehicle first.
@@ -175,7 +187,13 @@ internal fun LiveTripRoute(
             val isDestination =
                 choice.stopId == tracked.destinationStopId &&
                     choice.stopSequence == tracked.destinationStopSequence
-            stopAction = StopAction(stationId, choice, isDestination)
+            stopAction =
+                StopAction(
+                    stationId,
+                    choice,
+                    isDestination,
+                    canClear = canClearDestination(session.state?.phase),
+                )
         } else {
             onOpenStop(stationId)
         }
@@ -202,7 +220,7 @@ internal fun LiveTripRoute(
                             actionLabel = undoLabel,
                             duration = SnackbarDuration.Long,
                         )
-                    if (result == SnackbarResult.ActionPerformed) controller.resume(stopped)
+                    if (result == SnackbarResult.ActionPerformed) controller.undoStop(stopped)
                 }
             }
         },
@@ -213,6 +231,7 @@ internal fun LiveTripRoute(
         StopActionSheet(
             action.choice.name,
             isDestination = action.isDestination,
+            canClear = action.canClear,
             onSetDestination = {
                 stopAction = null
                 controller.setDestination(action.choice.stopId, action.choice.stopSequence)
@@ -304,12 +323,14 @@ private fun LiveTripSnackbarHost(state: SnackbarHostState) {
 
 /**
  * A tapped stop of the tracked trip, and the destination it would be. [isDestination] is true when
- * it already is the destination, so its sheet offers to clear it.
+ * it already is the destination, so its sheet offers to clear it, unless [canClear] is false (see
+ * [canClearDestination]).
  */
 private data class StopAction(
     val stationId: String,
     val choice: DestinationChoice,
     val isDestination: Boolean,
+    val canClear: Boolean,
 )
 
 /**

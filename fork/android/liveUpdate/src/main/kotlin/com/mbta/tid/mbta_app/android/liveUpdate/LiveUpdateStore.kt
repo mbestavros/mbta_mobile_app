@@ -41,16 +41,33 @@ data class SavedSession(
 /**
  * Saves the current session, so that the service can resume it after the system kills the process.
  * The service returns START_STICKY and reads the session back on restart.
+ *
+ * A second slot keeps the session that "Stop tracking" on the trip page ended, so that Undo can
+ * restore it with its progress (see [saveStopped]).
  */
 class LiveUpdateStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun save(session: SavedSession) {
-        prefs.edit().putString(KEY_SESSION, encode(session).toString()).apply()
+    fun save(session: SavedSession) = write(KEY_SESSION, session)
+
+    fun load(): SavedSession? = read(KEY_SESSION)
+
+    fun clear() = remove(KEY_SESSION)
+
+    /** Keeps a session that the user stopped and can still undo. */
+    fun saveStopped(session: SavedSession) = write(KEY_STOPPED, session)
+
+    /** Returns the stopped session, if there is one, and removes it. */
+    fun takeStopped(): SavedSession? = read(KEY_STOPPED).also { remove(KEY_STOPPED) }
+
+    fun clearStopped() = remove(KEY_STOPPED)
+
+    private fun write(key: String, session: SavedSession) {
+        prefs.edit().putString(key, encode(session).toString()).apply()
     }
 
-    fun load(): SavedSession? {
-        val json = prefs.getString(KEY_SESSION, null) ?: return null
+    private fun read(key: String): SavedSession? {
+        val json = prefs.getString(key, null) ?: return null
         return try {
             decode(JSONObject(json))
         } catch (e: Exception) {
@@ -58,18 +75,19 @@ class LiveUpdateStore(context: Context) {
             // bad stop-name key. A sticky restart reads this on every start, so a bad file must
             // not crash.
             Log.w(LIVE_UPDATE_TAG, "Dropping an unreadable saved session", e)
-            clear()
+            remove(key)
             null
         }
     }
 
-    fun clear() {
-        prefs.edit().remove(KEY_SESSION).apply()
+    private fun remove(key: String) {
+        prefs.edit().remove(key).apply()
     }
 
     companion object {
         private const val PREFS_NAME = "live_update_session"
         private const val KEY_SESSION = "session"
+        private const val KEY_STOPPED = "stopped"
 
         internal fun encode(session: SavedSession): JSONObject {
             val request = session.request

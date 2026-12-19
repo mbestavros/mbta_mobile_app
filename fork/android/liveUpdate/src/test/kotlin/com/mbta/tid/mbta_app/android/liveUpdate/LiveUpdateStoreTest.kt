@@ -85,6 +85,36 @@ class LiveUpdateStoreTest {
     }
 
     @Test
+    fun `a stopped session survives the session's clear and is taken once`() {
+        val store = LiveUpdateStore(RuntimeEnvironment.getApplication())
+        val session = SavedSession(request, TrackingProgress(anchor, wasOnTrip = true), 7L)
+        store.save(session)
+
+        // The service saves the stopped slot, then finish() clears the session.
+        store.saveStopped(session)
+        store.clear()
+
+        assertNull(store.load())
+        assertEquals(session, store.takeStopped())
+        assertNull(store.takeStopped())
+    }
+
+    @Test
+    fun `an undo restores only a fresh stopped session for the same trip`() {
+        val stopped = SavedSession(request, TrackingProgress(anchor), startedAtMs = 1_000_000L)
+        val now = stopped.startedAtMs + 30.minutes.inWholeMilliseconds
+
+        assertEquals(stopped, LiveUpdateService.restorableStop(stopped, request, now))
+        assertNull(LiveUpdateService.restorableStop(null, request, now))
+        assertNull(LiveUpdateService.restorableStop(stopped, null, now))
+        assertNull(
+            LiveUpdateService.restorableStop(stopped, request.copy(tripId = "trip2"), now),
+        )
+        val tooLate = stopped.startedAtMs + 4 * 60.minutes.inWholeMilliseconds
+        assertNull(LiveUpdateService.restorableStop(stopped, request, tooLate))
+    }
+
+    @Test
     fun `drops invalid JSON`() {
         assertDropped("{not json")
     }

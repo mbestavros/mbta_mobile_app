@@ -65,8 +65,8 @@ object LiveUpdateOverlayInstaller : Application.ActivityLifecycleCallbacks {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
-        // Full width, so the "Track this trip" button can sit at the bottom end. A touch that hits
-        // no Compose node (beside the bar) is not consumed and goes on to upstream's UI under it.
+        // Full width, so the pills can center at the bottom. A touch that hits no Compose node
+        // (beside the pills) is not consumed and goes on to upstream's UI under it.
         content.addView(
             overlay,
             FrameLayout.LayoutParams(

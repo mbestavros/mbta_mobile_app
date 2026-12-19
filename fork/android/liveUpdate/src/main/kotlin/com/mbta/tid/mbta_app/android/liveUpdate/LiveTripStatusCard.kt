@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -46,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -106,8 +104,7 @@ internal fun LiveTripStatusCard(
     LiveTripStatusCardContent(
         state = session.state,
         canPostPromoted = promoted,
-        destinationName =
-            session.state?.destinationStopName?.takeIf { session.request.hasDestination },
+        destinationName = clearableDestinationName(session),
         onClearDestination = onClearDestination,
         onStop = onStop,
         onOpenSettings = { openPromotedSettings(context) },
@@ -116,13 +113,26 @@ internal fun LiveTripStatusCard(
 }
 
 /**
+ * The destination that Clear destination would clear, or null if it can't be cleared. While riding,
+ * a trip without a destination ends once the vehicle has left the boarding stop, so clearing it
+ * would end tracking with no warning: change it by tapping another stop, or stop tracking.
+ */
+internal fun clearableDestinationName(session: LiveUpdateSession): String? =
+    session.state
+        ?.takeIf { session.request.hasDestination && canClearDestination(it.phase) }
+        ?.destinationStopName
+
+/** False while riding. See [clearableDestinationName]. */
+internal fun canClearDestination(phase: LiveUpdatePhase?): Boolean = phase != LiveUpdatePhase.Riding
+
+/**
  * The status card's content. [state] is null while the trip loads. [destinationName] is null when
- * there is no destination.
+ * there is no destination that can be cleared ([clearableDestinationName]).
  *
  * The page around it already shows the route, the direction, the next stop, crowding and each
  * stop's time, so the card shows only what's new: big numbers from
  * [LiveUpdateTextFormatter.cardSummary] ([CardFactsBlock]) and the journey's progress. Clear
- * destination and Stop tracking are used rarely, so they sit in a ⋮ menu ([OptionsMenu]).
+ * destination and Stop tracking are used rarely, so they sit in a ⋯ (more) menu ([OptionsMenu]).
  *
  * The page behind it is the route color, so the card is white like upstream's trip list cards, with
  * larger corners and type that mark it as the page's hero. Route color is the accent: the progress
@@ -155,51 +165,31 @@ internal fun LiveTripStatusCardContent(
             .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val message = summary?.message
-        if (message != null) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.weight(1f).padding(top = 4.dp)) {
-                    RollingText(
-                        message,
-                        Typography.title3Semibold,
-                        Modifier.semantics { heading() },
-                    )
-                }
-                OptionsMenu(destinationName, onClearDestination, onStop)
-            }
-        } else {
-            // While loading, the facts already have their shape, so the first state doesn't move
-            // them.
-            CardFactsBlock(
-                summary
-                    ?: CardSummary(
-                        CardStat(
-                            CardFact.Countdown,
-                            null,
-                            listOf(stringResource(R.string.live_update_placeholder_text)),
-                        ),
-                        List(CardSummary.SECONDARY) { null },
+        // While loading, the facts already have their shape, so the first state doesn't move them.
+        CardFactsBlock(
+            summary
+                ?: CardSummary(
+                    CardStat(
+                        CardFact.Countdown,
+                        null,
+                        listOf(stringResource(R.string.live_update_placeholder_text)),
                     ),
-                Modifier.padding(end = 12.dp),
-            )
-        }
-        // Under the numbers: the progress track, with ⋮ at its end while the facts fill the
-        // rows above, and the settings nudge. The card has less end padding for ⋮, so the rest
-        // add their own.
+                    List(CardSummary.SECONDARY) { null },
+                ),
+            Modifier.padding(end = 12.dp),
+        )
+        // Under the numbers: the progress track, with the options button at its end, and the
+        // settings nudge. The card has less end padding for the button, so the rest add their own.
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (message != null) {
-                TripProgressTrack(state, Modifier.padding(end = 12.dp))
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TripProgressTrack(state, Modifier.weight(1f))
-                    // The button's 48 dp touch target overhangs the track's row rather than
-                    // making it taller.
-                    Box(
-                        Modifier.height(TRACKER_SIZE).wrapContentHeight(unbounded = true),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        OptionsMenu(destinationName, onClearDestination, onStop)
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TripProgressTrack(state, Modifier.weight(1f))
+                // The button's 48 dp touch target overhangs the track's row rather than making it
+                // taller.
+                Box(
+                    Modifier.height(TRACKER_SIZE).wrapContentHeight(unbounded = true),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OptionsMenu(destinationName, onClearDestination, onStop)
                 }
             }
             if (!canPostPromoted) {
@@ -293,7 +283,7 @@ private fun StatValue(stat: CardStat?, style: TextStyle, modifier: Modifier = Mo
         // Holds the style's full line height, so a value that shrinks to fit (a long stop name)
         // can't make its line shorter.
         BasicText(" ", Modifier.clearAndSetSemantics {}, style = style, maxLines = 1)
-        if (stat != null) RollingText(stat.value, style, oneLine = true, key = stat.fact)
+        if (stat != null) RollingText(stat.value, style, key = stat.fact)
     }
 }
 
@@ -333,8 +323,8 @@ private fun FittedLabel(labels: List<String>, style: TextStyle, modifier: Modifi
 internal val ShownLabel = SemanticsPropertyKey<String>("ShownLabel")
 
 /**
- * The card's rarely used actions, behind a ⋮ button: Clear destination (with a destination) and
- * Stop tracking, which offers Undo.
+ * The card's rarely used actions, behind a ⋯ (more) button: Clear destination (with a destination
+ * that can be cleared, see [clearableDestinationName]) and Stop tracking, which offers Undo.
  */
 @Composable
 private fun OptionsMenu(
@@ -412,21 +402,17 @@ internal const val CARD_STATS_TAG = "liveTripCardStats"
 private val STAT_MIN_FONT_SIZE = 18.sp
 
 /**
- * Text that rolls a new value up into place, so the countdown visibly ticks. With [oneLine], the
- * text never wraps: it shrinks (down to [STAT_MIN_FONT_SIZE]) to fit, so a long value at a large
- * font size can't make the card tall. A null [text] is a dash, hidden from screen readers.
+ * Text that rolls a new value up into place, so the countdown visibly ticks. The text never wraps:
+ * it shrinks (down to [STAT_MIN_FONT_SIZE]) to fit, so a long value at a large font size can't make
+ * the card tall. A null [text] is a dash, hidden from screen readers.
  */
 @Composable
-private fun RollingText(
-    text: String?,
-    style: TextStyle,
-    modifier: Modifier = Modifier,
-    oneLine: Boolean = false,
-    key: Any? = null,
-) {
+private fun RollingText(text: String?, style: TextStyle, key: Any? = null) {
     AnimatedContent(
         key to text,
-        modifier = Modifier.clipToBounds(),
+        // Clip the roll at the top and bottom only, so a wider new value isn't cut at the old
+        // width while the width animates.
+        modifier = Modifier.clipVertically(),
         transitionSpec = {
             // A new value of the same fact rolls. Another fact crossfades, so it doesn't look
             // like a value of the one before.
@@ -447,31 +433,30 @@ private fun RollingText(
         val color = colorResource(R.color.text)
         val shown = value ?: stringResource(R.string.live_update_stat_empty)
         val hidden = if (value == null) Modifier.clearAndSetSemantics {} else Modifier
-        if (oneLine) {
-            BasicText(
-                shown,
-                modifier = modifier.then(hidden),
-                style = style.copy(color = color),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                autoSize =
-                    TextAutoSize.StepBased(
-                        minFontSize = STAT_MIN_FONT_SIZE,
-                        maxFontSize = style.fontSize,
-                        stepSize = 1.sp,
-                    ),
-            )
-        } else {
-            Text(shown, style = style, color = color, modifier = modifier.then(hidden))
-        }
+        BasicText(
+            shown,
+            modifier = hidden,
+            style = style.copy(color = color),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            autoSize =
+                TextAutoSize.StepBased(
+                    minFontSize = STAT_MIN_FONT_SIZE,
+                    maxFontSize = style.fontSize,
+                    stepSize = 1.sp,
+                ),
+        )
     }
 }
 
 /**
  * The Live Update's progress bar, drawn as the notification's `ProgressStyle` draws it: the same
  * segments and points ([LiveUpdateProgress]), filled in the route color, with the vehicle's mode
- * icon as the tracker. The tracker glides to each new position. Screen readers get the range.
+ * icon as the tracker. The tracker glides to each new position.
+ *
+ * Screen readers skip it: the facts above say the same in words, and its percentage counts stops
+ * from where tracking started, which the rider can't know.
  */
 @Composable
 private fun TripProgressTrack(state: LiveUpdateState?, modifier: Modifier = Modifier) {
@@ -482,7 +467,7 @@ private fun TripProgressTrack(state: LiveUpdateState?, modifier: Modifier = Modi
     val fraction = state?.let { LiveUpdateProgress.fraction(it) }
     if (state == null || fraction == null) {
         LinearProgressIndicator(
-            modifier.fillMaxWidth().height(TRACK_HEIGHT),
+            modifier.fillMaxWidth().height(TRACK_HEIGHT).clearAndSetSemantics {},
             color = routeColor,
             trackColor = trackColor,
             strokeCap = StrokeCap.Round,
@@ -501,14 +486,12 @@ private fun TripProgressTrack(state: LiveUpdateState?, modifier: Modifier = Modi
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(TRACKER_SIZE)
-            .progressSemantics(state.progress.toFloat(), 0f..state.progressMax.toFloat()),
+        modifier.fillMaxWidth().height(TRACKER_SIZE),
     ) {
         val radius = TRACKER_SIZE.toPx() / 2
         val start = radius
-        val length = size.width - 2 * radius
+        // Zero, not negative, on a canvas narrower than the tracker, so coerceIn below can't throw.
+        val length = (size.width - 2 * radius).coerceAtLeast(0f)
         val total = segments.sum().coerceAtLeast(1).toFloat()
         val trackHeight = TRACK_HEIGHT.toPx()
         val top = (size.height - trackHeight) / 2

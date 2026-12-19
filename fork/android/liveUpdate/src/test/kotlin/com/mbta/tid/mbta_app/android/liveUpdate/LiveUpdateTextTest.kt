@@ -272,7 +272,6 @@ class LiveUpdateTextTest {
             listOf("tap where you get off", "pick your stop"),
             summary(waitingNoDestination).secondary[1]?.labels,
         )
-        assertNull(summary(waitingNoDestination).message)
     }
 
     @Test
@@ -378,14 +377,6 @@ class LiveUpdateTextTest {
     fun `card's facts keep their slots when predictions arrive`() {
         assertEquals(facts(noPredictionsWithDestination), facts(waitingWithDestination))
         assertEquals(facts(noPredictions), facts(waitingNoDestination))
-    }
-
-    @Test
-    fun `card when finished shows why, without facts`() {
-        val state =
-            waitingNoDestination.copy(phase = LiveUpdatePhase.Finished(FinishReason.TripEnded))
-
-        assertEquals(CardSummary.message("Trip complete"), summary(state))
     }
 
     // The catalog's rules, so a fact added later can't break the card.
@@ -683,16 +674,10 @@ class LiveUpdateTextTest {
     }
 
     @Test
-    fun `bar while the trip loads and once it is finished`() {
-        val finished = state(f.snapshot(f.vehicle(InTransitTo, 40)))
-
+    fun `bar while the trip loads`() {
         assertEquals(
             "Finding your trip…" to null,
             LiveUpdateTextFormatter.barText(null, strings, choosingDestination = true),
-        )
-        assertEquals(
-            "Left C" to null,
-            LiveUpdateTextFormatter.barText(finished, strings, choosingDestination = true),
         )
     }
 

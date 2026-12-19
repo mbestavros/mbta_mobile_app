@@ -32,13 +32,16 @@ notification with a progress bar.
   is already the arrival time. A label that doesn't fit gives way to a shorter one ("until
   boarding"), and screen readers hear the full one. A dash means a value not known yet, and
   blank slots go last. Below the facts is the notification's progress bar (its segments and points, and the
-  vehicle's mode icon as the tracker), with the ⋮ button at its end. Every value and label is
+  vehicle's mode icon as the tracker), with the ⋯ (more) button at its end. Every value and label is
   one line, and each value keeps its full line height when it shrinks to fit, so the card keeps
   one height while the trip is under way. Tap a later stop in upstream's list, or its pin on the map: a menu offers
   "Set as destination" (or "Clear destination" on the current destination) and "View stop
-  details". The card's ⋮ button holds "Clear destination" (with a destination) and "Stop
-  tracking". "Stop tracking" shows a snackbar with Undo, which tracks the same trip and
-  destination again. The page has no bar.
+  details". The card's ⋯ button holds "Clear destination" (with a destination) and "Stop
+  tracking". While riding, neither offers "Clear destination": without a destination, tracking
+  ends once the vehicle has left the boarding stop, so clearing it would end tracking with no
+  warning. Tap another stop to change it, or stop tracking. "Stop tracking" shows a snackbar with
+  Undo, which restores the stopped session (its boarding stop, destination, ride time and start
+  time), so it works aboard too. The page has no bar.
 - The bar and the notification open the page for where you are:
   - While you wait for the vehicle, they open stop details for the boarding station with the trip
     selected, so you can also see other departures.
@@ -53,19 +56,7 @@ notification with a progress bar.
     before boarding, already passed, or on a trip that isn't tracked) opens its details.
 - If you open the tracked trip's page yourself (it targets the boarding station), the map also
   pins the destination station. The pin stays while you move the map.
-- The controls follow Material 3 Expressive in upstream's colors (see
-  `fork/planning/tracked-trip-bar.md`, "Visual design revision 2"):
-  - Both pills are filled with their route's colors, with the route's text color on top, like the
-    route headers of upstream's pages. No key blue: it clashes with the route-colored app.
-  - The status card is white, like upstream's trip list cards on the route-colored page, with
-    16 dp corners and big numbers to mark it as the page's hero. Its rarely used actions are in a
-    ⋮ menu. The stop sheet uses upstream's contrast button. The Undo snackbar is styled like
-    upstream's toasts.
-  - Motion uses Material 3 Expressive's springs (`ExpressiveMotion`, copied because upstream's
-    Material 3 1.4.0 keeps them internal). The pills spring in and morph their width between
-    states. A new title rolls up into place, so the countdown visibly ticks. The tracker glides
-    along the card's track. Pills and the card's buttons square off a little while pressed.
-  - Icons are the app's own (`fa_*`, `live_data`, `mode_*`), not Material icons.
+- The controls follow Material 3 Expressive in upstream's colors. See "Visual design" below.
 - The chip waits until the route is known, then slides in, so it never flashes a default color
   first. Right after "Track this trip", a spinner replaces the chip's badge until the first trip
   data arrives. The overlay is full width; a touch beside the pills hits no Compose node and goes
@@ -75,7 +66,7 @@ notification with a progress bar.
   data comes in 2 minutes, the Live Update ends with "No data for this trip".
 - Without a destination, the Live Update ends when the vehicle leaves your stop. With a destination,
   it ends when the vehicle arrives there.
-- Use "Stop" in the notification, or "Stop tracking" in the ⋮ menu of the trip page's status card, to end it. If you swipe it
+- Use "Stop" in the notification, or "Stop tracking" in the ⋯ menu of the trip page's status card, to end it. If you swipe it
   away by accident, it comes back and tracking goes on.
 - A finished state (left the stop, trip ended, cancelled) must hold across two updates, and 20
   seconds unless it's an arrival, before the Live Update ends. One glitchy vehicle update doesn't
@@ -100,6 +91,56 @@ notification with a progress bar.
 - The service posts the notification again only when its content changes. Each post also goes to
   connected watches.
 
+## Visual design
+The rules the controls follow. The history of how they got here is in
+`fork/planning/archive/tracked-trip-bar.md`.
+
+- **No key blue.** It clashes with the route-colored app. Both pills are filled with their
+  route's colors, with the route's text color on top, like the route headers of upstream's pages.
+  The stop sheet uses upstream's contrast button. The warning's bell uses the text color.
+- **The pills.** The chip and "Track this trip" (in the viewed trip's colors, with its badge and
+  the live data icon) are stacked and centered, content-hugging, capped at 600 dp, with a 6 dp
+  shadow. The chip's progress is a darker fill inside it (black at 14 %), draw-only for screen
+  readers. Each pill's layout space opens and closes with it on a spring that doesn't bounce, so
+  the Track pill rides with the chip.
+- **The status card** is white (`fill3`), like upstream's trip list cards on the route-colored
+  page, with 16 dp corners. The primary fact is a sentence: its value in `largeTitleBold` and its
+  label in `headline` beside it, on the value's baseline. Below are two `weight(1f)` cells, each
+  a `title2Bold` value over a `footnote` label. Secondary text is the text color at 78 % (about
+  9:1 in both modes; upstream's `deemphasized` is under 3:1 on black). The empty track is
+  `fill1`. The ⋯ button sits at the end of the track row, its touch target overhanging the row.
+- **One height.** Every value is one line and shrinks to fit (`TextAutoSize`, down to 18 sp) over
+  an invisible placeholder of its full line height. Every label is one line: `FittedLabel` shows
+  the longest of its labels that fits, and screen readers hear the first. A dash means "not known
+  yet" and keeps its slot, so facts fill in place. The card's height depends only on the font
+  scale (`cardStatsKeepOneHeight…` tests, under `GraphicsMode.NATIVE`: legacy graphics fake text
+  metrics).
+- **The fact catalog** (`LiveTripCardFacts.kt`) picks the card's facts by importance alone, per
+  stage (1 is highest; – is never):
+
+  | Fact | Line | No dest | Dest | Riding | Doesn't apply when |
+  |---|---|---|---|---|---|
+  | Countdown | primary | 1 | 1 | 1 | – |
+  | Stops away | secondary | 1 | 4 | – | boarding, arriving, or 0 |
+  | Pick destination | secondary | 2 | – | – | – |
+  | Leaves | secondary | 3 | 3 | – | the countdown is a clock time |
+  | Arrival | secondary | – | 1 | 1 | riding, and the countdown is a clock time or "Now" |
+  | Ride | secondary | – | 2 | 4 | no ride time |
+  | Stops left | secondary | – | – | 2 | – |
+  | Next stop | secondary | – | – | 3 | no vehicle position |
+
+  To add a fact, add a `CardFact` and a `CardFactSpec`. The catalog tests check that each fact
+  has one spec, a stage, and an importance no other fact in its line shares at that stage.
+- **The progress track** draws the notification's `ProgressStyle` (`LiveUpdateProgress`: the
+  same segments, points and tracker rule) in the route color, with the mode icon as the tracker.
+  Screen readers skip it: the facts say the same in words.
+- **Motion** uses Material 3 Expressive's springs (`ExpressiveMotion`, copied because upstream's
+  Material 3 1.4.0 keeps them internal). The pills spring in and morph their width. A new value
+  rolls up into place (another fact crossfades), clipped only at the top and bottom. The tracker
+  glides along the track. Pills and buttons square off a little while pressed.
+- **Icons** are the app's own (`fa_*`, `live_data`, `mode_*`, `more`), not Material icons. The
+  Undo snackbar is styled like upstream's toasts (`BarAndToastScaffold`).
+
 ## How it connects to the app
 The feature does not change upstream. Everything is in this folder:
 
@@ -116,7 +157,8 @@ The feature does not change upstream. Everything is in this folder:
 | `LiveTripStopFilter` | `TripStopsMapViewModel` wraps the page's `MapViewModel` so `HomeMapView` gets a `TripStopsLayerManager`. After each `addLayers` with `StopLayerGenerator.State.TripDetails`, it sets each stop layer's filter to upstream's generated filter and the trip's station IDs. Before the trip's stops load, it changes nothing. |
 | `LiveTripPageLifecycle` | Each trip page's own `LifecycleOwner`, provided as `LocalLifecycleOwner` around the page. It follows `MainActivity`'s and is destroyed when the page leaves, so whatever waits for ON_DESTROY (Mapbox's view annotations) lets go of the closed page. |
 | `LiveTripDestination` | `destinationFor` maps a tapped station to the trip's first visit after boarding that the vehicle hasn't reached, and `StopActionSheet` is the "Set as destination" / "View stop details" menu. `LiveTripRoute` opens it for a tap on a list row or a map pin. |
-| `LiveTripStatusCard` | The status card on the fork's trip page: facts (`cardSummary`, from the `LiveTripCardFacts` catalog: a primary sentence and two secondary cells) and the progress track, the promoted-notification warning, and a ⋮ menu with "Clear destination" and "Stop tracking". |
+| `LiveTripStatusCard` | The status card on the fork's trip page: facts (`cardSummary`, from the `LiveTripCardFacts` catalog: a primary sentence and two secondary cells) and the progress track, the promoted-notification warning, and a ⋯ menu with "Clear destination" and "Stop tracking". |
+| `OverlayDecision` | The overlay's rules as a pure function of the page and the session: which pills show, where a chip tap goes, and the map pin. `LiveUpdateOverlayControls` draws them. |
 | `LiveUpdateProgress` | The progress bar's segments, points and tracker rule, shared by the notification's `ProgressStyle` and the status card |
 | `ExpressiveMotion` | Material 3 Expressive springs and the press shape morph for the fork's controls |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |
@@ -157,10 +199,11 @@ The feature uses these upstream APIs. If upstream changes one, the fork does not
 - `TripDetailsStopList.Entry` (`stop`, `stopSequence`) for picking the destination.
 - In `androidApp`: `appVariant`, `decodeMessage`, `Socket.wrapped()`, `MainActivity`
   (`deepLinkStateFlow`, `clearDeepLink`), `MyApplicationTheme`, `Typography`,
-  `haloContainer`, `notificationPermissionState`, `formattedTime()`, `R.drawable.app_icon_monochrome`,
-  `R.drawable.fa_check`, `R.drawable.fa_xmark`, `R.drawable.fa_chevron_right`, the `R.color` values
-  `fill1`, `fill2`, `fill3`, `text`, `key`, `delete`, `delete_background` and `error`, and
-  `R.string.current_locale`.
+  `Modifier.haloContainer`, `notificationPermissionState`, `formattedTime()`, `RoutePill`,
+  `RoutePillType`, `LiveIcon`, `NavTextButton`, `ButtonDefaults.contrast`, the `R.drawable`
+  values `app_icon_monochrome`, `fa_chevron_right`, `fa_bell_filled`, `more` and `mode_*`
+  (`mode_bus`, `mode_cr`, `mode_ferry`, `mode_subway`), the `R.color` values `fill1`, `fill2`,
+  `fill3`, `text`, `key`, `contrast` and `halo_inverse`, and `R.string.current_locale`.
 
 Prefer `shared/` types and view models over `androidApp` internals. Fork code compiles inside
 `:androidApp`, so even its `internal` symbols are reachable, but `androidApp` UI files change most
@@ -241,7 +284,7 @@ Test on a phone:
    a stop before the boarding stop: stop details opens at once. Tap a stop pin on the map: the
    same menu opens. Check that the status card's numbers and progress match the notification at
    every sheet height, and with "Hide maps". With TalkBack on, check that the menu's two buttons,
-   each of the card's numbers with its label, the ⋮ button ("Tracking options"), and its "Clear
+   each of the card's numbers with its label, the ⋯ button ("Tracking options"), and its "Clear
    destination" (with the stop name) and "Stop tracking" items read their labels. At the largest
    font size, check that each of the card's numbers stays on one line (it shrinks to fit), and
    that while boarding or arriving the first number reads "Now". Pick a destination, then clear
@@ -268,9 +311,12 @@ Test on a phone:
    destination marked, and the map showing the vehicle and the destination. Check that Back
    returns to where you were, also when you opened the page from the More page. Use a terminal
    destination, such as Alewife, at least once. On the fork's trip page:
-   - Tap another later stop, pick "Set as destination", and check that the page retargets. Tap
-     "Clear destination" in the card's ⋮ menu (or on the destination stop's sheet), and check that the page targets the boarding stop again. Then "Stop tracking": check that the card goes away and a snackbar offers Undo.
-     Tap Undo and check that the Live Update and the card come back, with the same destination.
+   - Tap another later stop, pick "Set as destination", and check that the page retargets.
+     Check that the card's ⋯ menu has only "Stop tracking", and that the destination stop's
+     sheet has only "View stop details" (no "Clear destination" while riding). Then "Stop
+     tracking": check that the card goes away, the page stays on the new destination, and a
+     snackbar offers Undo. Tap Undo and check that the Live Update and the card come back with the
+     same destination and progress, not "Already past".
    - Lock the phone for 5 minutes, unlock, and check that the times update.
    - Tap a stop in the list, and a stop pin on the map, then "View stop details". Check that
      stop details for that stop opens.
@@ -370,7 +416,9 @@ Test on a phone:
   channels keep running, and there is a second websocket, the page's own. The bar overlay leaves
   the composition, so its permission request and its pending-link check pause; the check runs
   again when the page closes.
-- Tracking that ends while the trip page is open leaves the page up, on the trip it was opened
-  for, without the status card.
+- Tracking that ends while the trip page is open leaves the page up, on the last tracked request
+  (its destination), without the status card.
+- The Undo snackbar's state isn't saved: a rotation or Back while it shows drops Undo. Tracking
+  stays stopped, and "Track this trip" starts it again from scratch.
 - A tapped stop on the fork's trip page, opened from the More page, restarts `MainActivity`'s
   screen to open stop details (see "Upstream contracts").

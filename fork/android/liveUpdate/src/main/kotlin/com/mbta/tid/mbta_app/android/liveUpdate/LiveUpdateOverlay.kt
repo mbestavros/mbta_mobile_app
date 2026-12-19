@@ -86,6 +86,7 @@ import com.mbta.tid.mbta_app.android.util.Typography
 import com.mbta.tid.mbta_app.android.util.notificationPermissionState
 import com.mbta.tid.mbta_app.map.ColorPalette
 import com.mbta.tid.mbta_app.model.TripDetailsPageFilter
+import com.mbta.tid.mbta_app.model.response.GlobalResponse
 import com.mbta.tid.mbta_app.repositories.IGlobalRepository
 import com.mbta.tid.mbta_app.viewModel.IMapViewModel
 import com.mbta.tid.mbta_app.viewModel.IStopCentricViewModel
@@ -130,56 +131,59 @@ fun LiveUpdateOverlay(
 
     if (pendingPermission != null) PermissionRequest(controller)
 
-    // The tracked trip shows on every page, the pages of other trips too, so the way back to it is
-    // never lost. An untracked trip on the trip page or selected on stop details also offers
-    // "Track this trip", above the chip.
-    val trackFilter = page.trackableFilter?.takeIf { it.tripId != session?.request?.tripId }
-    val current = session
-    val onTrackedTripPage =
-        current != null && page.tripPageOpen && page.pageTripId == current.request.tripId
-    val global = current?.snapshot?.global
-    val onStationPage =
-        current != null &&
-            StationPage.isOpen(
-                page.isStopDetails,
-                page.stopDetailsStopId,
-                StationPage.trackedStationIds(current.request, global),
-                global,
-            )
-    // Aboard, the trip page is the only page that matters, so the station page offers the way back.
-    val riding = current?.state?.phase is LiveUpdatePhase.Riding
-    // On the trip's own page, the chip opens the fork's trip page, where a tap on a stop picks the
-    // destination. Elsewhere, it opens the trip's own page (see returnToTrip).
-    val opensTripPage = onTrackedTripPage || (onStationPage && !riding)
-    val onEntryScreen = page.onEntryScreen
-    CheckSentLinks(onEntryScreen)
+    // The rules (which pill shows, where a chip tap goes, the map pin) are in OverlayDecision.
+    val decision = OverlayDecision.from(page, session)
+    CheckSentLinks(page.onEntryScreen)
+    DestinationMapPin(decision.pinStationId)
 
-    // Upstream pins the trip page's target stop. A trip page opened from the notification targets
-    // the destination already, so only pin it when the target is another stop.
-    val destinationStationId =
-        current?.request?.destinationStopId?.let { LiveUpdateDeepLink.stationId(it, global) }
-    val pageTargetStationId =
-        page.pageTargetStopId?.let { LiveUpdateDeepLink.stationId(it, global) }
-    DestinationMapPin(
-        destinationStationId?.takeIf { onTrackedTripPage && it != pageTargetStationId },
+    LiveUpdateOverlayControls(
+        page,
+        decision,
+        session,
+        repositoryGlobal,
+        controller,
+        onOpenTracked = { tracked ->
+            val activity = context.findMainActivity() ?: return@LiveUpdateOverlayControls
+            if (decision.opensTripPage) {
+                openTripPage(activity, tracked)
+            } else {
+                returnToTrip(activity, tracked)
+            }
+        },
     )
+}
 
+/**
+ * The overlay's pills and the switch dialog, as [decision] says. The tracked trip shows on every
+ * page, the pages of other trips too, so the way back to it is never lost. An untracked trip on the
+ * trip page or selected on stop details also offers "Track this trip", above the chip.
+ */
+@Composable
+internal fun LiveUpdateOverlayControls(
+    page: OverlayPage,
+    decision: OverlayDecision,
+    session: LiveUpdateSession?,
+    global: GlobalResponse?,
+    controller: LiveUpdateController,
+    onOpenTracked: (LiveUpdateSession) -> Unit,
+) {
+    val trackFilter = decision.trackFilter
     // Tracking another trip ends the tracked one, so ask first. Drop the question if the page no
     // longer offers that trip.
     var confirmSwitch by remember { mutableStateOf<TripDetailsPageFilter?>(null) }
     LaunchedEffect(trackFilter) { if (confirmSwitch != trackFilter) confirmSwitch = null }
 
-    val barContent = current?.let { tracked ->
-        LiveUpdatePillModel.trackedRoute(tracked, repositoryGlobal)?.let {
-            trackedBarContent(tracked, it, opensTripPage)
+    val barContent = session?.let { tracked ->
+        LiveUpdatePillModel.trackedRoute(tracked, global)?.let {
+            trackedBarContent(tracked, it, decision)
         }
     }
     val trackRoute = trackFilter?.let {
-        LiveUpdatePillModel.trackRouteById(page.pageRouteId, repositoryGlobal)
+        LiveUpdatePillModel.trackRouteById(page.pageRouteId, global)
     }
     val bottomPadding by
         animateDpAsState(
-            if (onEntryScreen) UpstreamContract.TAB_BAR_HEIGHT + 12.dp else 16.dp,
+            if (page.onEntryScreen) UpstreamContract.TAB_BAR_HEIGHT + 12.dp else 16.dp,
             ExpressiveMotion.defaultSpatial(),
             label = "pillPadding",
         )
@@ -195,11 +199,7 @@ fun LiveUpdateOverlay(
                 controller.track(filter)
             }
         },
-        onOpenTracked = {
-            val tracked = current ?: return@LiveUpdateBottomControls
-            val activity = context.findMainActivity() ?: return@LiveUpdateBottomControls
-            if (opensTripPage) openTripPage(activity, tracked) else returnToTrip(activity, tracked)
-        },
+        onOpenTracked = { session?.let(onOpenTracked) },
     )
     confirmSwitch?.let { filter ->
         SwitchTripDialog(
@@ -400,19 +400,20 @@ internal data class PillContent(
 
 /**
  * The tracked-trip chip: the trip's status at a glance, as the Live Update shows it. A tap opens
- * the trip ([opensTripPage] decides where), which [PillContent.clickLabel] tells screen readers.
+ * the trip ([OverlayDecision.opensTripPage] decides where), which [PillContent.clickLabel] tells
+ * screen readers.
  */
 @Composable
 private fun trackedBarContent(
     session: LiveUpdateSession,
     route: PillRoute,
-    opensTripPage: Boolean,
+    decision: OverlayDecision,
 ): PillContent {
     val context = LocalContext.current
     val strings = remember(context) { ContextStringLookup(context) }
     val state = session.state
-    val (title, subtitle) = LiveUpdateTextFormatter.barText(state, strings, opensTripPage)
-    val choosing = opensTripPage && !session.request.hasDestination
+    val (title, subtitle) = LiveUpdateTextFormatter.barText(state, strings, decision.opensTripPage)
+    val choosing = decision.choosesDestination
     return PillContent(
         route,
         starting = LiveUpdatePillModel.isStarting(session),
@@ -522,7 +523,7 @@ private fun AnimatedTrackTripButton(route: PillRoute?, onClick: () -> Unit) {
 private val BOTTOM_CENTER = TransformOrigin(0.5f, 1f)
 
 /** Clips what is drawn above or below the bounds, and nothing at the sides. */
-private fun Modifier.clipVertically() = drawWithContent {
+internal fun Modifier.clipVertically() = drawWithContent {
     clipRect(left = -size.width, right = size.width * 2) { this@drawWithContent.drawContent() }
 }
 

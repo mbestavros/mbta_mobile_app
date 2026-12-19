@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,6 +19,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -27,6 +27,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -233,34 +234,51 @@ class LiveUpdateOverlayAccessibilityTest {
     }
 
     @Test
-    fun statusCardProgressTrackReportsItsRange() {
+    fun statusCardProgressTrackAddsNothingForScreenReaders() {
+        // The facts above say the same in words. A bare percentage of stops since tracking
+        // started means nothing to the rider.
         setCard("Davis")
-
-        val range =
-            compose
-                .onNode(
-                    SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
-                    useUnmergedTree = true,
-                )
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.ProgressBarRangeInfo]
-        assertEquals(waitingState.progress.toFloat(), range.current, 0.001f)
-        assertEquals(0f..waitingState.progressMax.toFloat(), range.range)
+        compose.waitForIdle()
+        compose
+            .onAllNodes(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+                useUnmergedTree = true,
+            )
+            .assertCountEquals(0)
     }
 
     @Test
-    fun statusCardWhileLoadingShowsAnIndeterminateTrack() {
-        setCard(destinationName = null, state = null)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // The track draws, so its geometry runs.
+    fun statusCardTrackNarrowerThanItsTrackerDrawsWithoutCrashing() {
+        compose.setContent {
+            MyApplicationTheme {
+                Box(Modifier.width(80.dp)) {
+                    LiveTripStatusCardContent(
+                        state = waitingState,
+                        canPostPromoted = true,
+                        destinationName = null,
+                        onClearDestination = {},
+                        onStop = {},
+                        onOpenSettings = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureToImage()
+    }
 
+    @Test
+    fun statusCardLoadingTrackAddsNothingForScreenReaders() {
+        // The heading already says the trip is loading.
+        setCard(destinationName = null, state = null)
+        compose.waitForIdle()
         compose
-            .onNode(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.ProgressBarRangeInfo,
-                    ProgressBarRangeInfo.Indeterminate,
-                ),
+            .onAllNodes(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
                 useUnmergedTree = true,
             )
-            .assertExists()
+            .assertCountEquals(0)
     }
 
     @Test
@@ -572,7 +590,7 @@ class LiveUpdateOverlayAccessibilityTest {
         var details = 0
         compose.setContent {
             MyApplicationTheme {
-                StopActionContent("Davis", false, { getOffs++ }, {}, { details++ })
+                StopActionContent("Davis", false, true, { getOffs++ }, {}, { details++ })
             }
         }
 
@@ -595,7 +613,7 @@ class LiveUpdateOverlayAccessibilityTest {
     fun destinationStopsMenuOffersToClearIt() {
         var clears = 0
         compose.setContent {
-            MyApplicationTheme { StopActionContent("Davis", true, {}, { clears++ }, {}) }
+            MyApplicationTheme { StopActionContent("Davis", true, true, {}, { clears++ }, {}) }
         }
 
         compose
@@ -607,6 +625,68 @@ class LiveUpdateOverlayAccessibilityTest {
             .assertIsEnabled()
             .performClick()
         assertEquals(1, clears)
+    }
+
+    @Test
+    fun whileRidingTheDestinationStopsMenuOnlyOpensDetails() {
+        var details = 0
+        compose.setContent {
+            MyApplicationTheme {
+                StopActionContent("Davis", true, false, {}, {}, { details++ })
+            }
+        }
+
+        compose.onNodeWithText(string(R.string.live_update_card_clear)).assertDoesNotExist()
+        compose
+            .onNodeWithText(string(R.string.live_update_stop_set_destination))
+            .assertDoesNotExist()
+        compose
+            .onNodeWithText(string(R.string.live_update_stop_details))
+            .assert(hasRole(Role.Button))
+            .assertIsEnabled()
+            .performClick()
+        assertEquals(1, details)
+    }
+
+    private fun setStatusCard(session: LiveUpdateSession) {
+        compose.setContent {
+            MyApplicationTheme { LiveTripStatusCard(session, onClearDestination = {}, onStop = {}) }
+        }
+    }
+
+    @Test
+    fun whileRidingTheCardMenuOnlyStopsTracking() {
+        val request = f.requestWithDestination
+        val snapshot = f.snapshot(f.vehicle(InTransitTo, 40), mapOf(50 to 3.minutes))
+        val anchor =
+            checkNotNull(TrackingAnchor.from(f.snapshot(f.vehicle(InTransitTo, 20)), request))
+        val riding = LiveUpdateStateCalculator.compute(snapshot, request, anchor, true, f.now)
+        assertEquals(LiveUpdatePhase.Riding, riding.phase)
+        setStatusCard(LiveUpdateSession(request, snapshot, anchor, riding))
+        openOptions()
+
+        compose.onNodeWithText(string(R.string.live_update_card_clear)).assertDoesNotExist()
+        compose
+            .onNodeWithText(string(R.string.live_update_card_stop))
+            .assertHasClickAction()
+            .assertIsEnabled()
+    }
+
+    @Test
+    fun whileWaitingTheCardMenuStillClearsTheDestination() {
+        val request = f.requestWithDestination
+        val snapshot = f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes))
+        val anchor = checkNotNull(TrackingAnchor.from(snapshot, request))
+        val waiting = LiveUpdateStateCalculator.compute(snapshot, request, anchor, true, f.now)
+        assertEquals(LiveUpdatePhase.Waiting, waiting.phase)
+        setStatusCard(LiveUpdateSession(request, snapshot, anchor, waiting))
+        openOptions()
+
+        compose
+            .onNodeWithContentDescription(string(R.string.live_update_card_clear_destination, "E"))
+            .assertHasClickAction()
+            .assertIsEnabled()
+        compose.onNodeWithText(string(R.string.live_update_card_stop)).assertExists()
     }
 
     private fun setSwitchDialog(

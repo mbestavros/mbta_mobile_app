@@ -32,10 +32,7 @@ class LiveUpdateController(private val context: Context) {
         resume(LiveUpdateRequest.from(filter))
     }
 
-    /**
-     * Tracks [request] again, with its destination. "Undo" after "Stop tracking" on the trip page
-     * uses it.
-     */
+    /** Tracks [request], with its destination, unless it is already tracked. */
     fun resume(request: LiveUpdateRequest) {
         if (_session.value?.request == request) return
         if (!LiveUpdateNotification.canPost(context)) {
@@ -58,8 +55,22 @@ class LiveUpdateController(private val context: Context) {
         send(LiveUpdateService.ACTION_UPDATE, request)
     }
 
+    /**
+     * "Stop tracking" on the trip page. The service keeps the session, so [undoStop] can bring it
+     * back with its progress. The notification's Stop action doesn't keep it.
+     */
     fun stop() {
-        send(LiveUpdateService.ACTION_STOP, null)
+        send(LiveUpdateService.ACTION_STOP_UNDOABLE, null)
+    }
+
+    /**
+     * "Undo" after [stop]. Restores the stopped session for [request]: the same anchor, boarding
+     * time and start time, so a rider who is already aboard keeps tracking. If the service kept
+     * nothing, tracking ends.
+     */
+    fun undoStop(request: LiveUpdateRequest) {
+        if (_session.value?.request?.tripId == request.tripId) return
+        start(request, LiveUpdateService.ACTION_UNDO_STOP)
     }
 
     internal fun publish(session: LiveUpdateSession) {
@@ -70,13 +81,10 @@ class LiveUpdateController(private val context: Context) {
         _session.value = null
     }
 
-    private fun start(request: LiveUpdateRequest) {
+    private fun start(request: LiveUpdateRequest, action: String = LiveUpdateService.ACTION_START) {
         _session.value = LiveUpdateSession(request)
         val intent =
-            request.writeTo(
-                Intent(context, LiveUpdateService::class.java)
-                    .setAction(LiveUpdateService.ACTION_START),
-            )
+            request.writeTo(Intent(context, LiveUpdateService::class.java).setAction(action))
         try {
             ContextCompat.startForegroundService(context, intent)
         } catch (e: IllegalStateException) {

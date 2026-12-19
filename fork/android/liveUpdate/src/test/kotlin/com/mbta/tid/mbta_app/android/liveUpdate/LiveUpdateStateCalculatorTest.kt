@@ -44,6 +44,65 @@ class LiveUpdateStateCalculatorTest {
     @Test
     fun `anchor is null when the vehicle already passed the boarding stop`() {
         assertNull(TrackingAnchor.from(f.snapshot(f.vehicle(InTransitTo, 40)), f.request))
+        assertNull(TrackingAnchor.from(f.snapshot(f.vehicle(StoppedAt, 40)), f.request))
+    }
+
+    @Test
+    fun `anchor starts at the boarding stop when the vehicle is stopped there`() {
+        // The stop list drops the stop the vehicle is stopped at, so the boarding stop is missing.
+        val snapshot = f.snapshot(f.vehicle(StoppedAt, 30), mapOf(50 to 5.minutes))
+        val stoppedAnchor = checkNotNull(TrackingAnchor.from(snapshot, f.request))
+
+        assertEquals(30, stoppedAnchor.boardingStopSequence)
+        assertEquals("C", stoppedAnchor.boardingStopName)
+        assertEquals(listOf(30, 40, 50), stoppedAnchor.sequences)
+        assertEquals("C", stoppedAnchor.stopNames[30])
+
+        val state =
+            LiveUpdateStateCalculator.compute(snapshot, f.request, stoppedAnchor, true, f.now)
+        assertEquals(LiveUpdatePhase.Waiting, state.phase)
+        assertEquals(LiveUpdateLabel.Boarding, state.label)
+    }
+
+    @Test
+    fun `anchor finds the stopped vehicle by stop when the request has no sequence`() {
+        val snapshot = f.snapshot(f.vehicle(StoppedAt, 30))
+        val stoppedAnchor =
+            checkNotNull(TrackingAnchor.from(snapshot, f.request.copy(stopSequence = null)))
+
+        assertEquals(30, stoppedAnchor.boardingStopSequence)
+        assertEquals("C", stoppedAnchor.boardingStopName)
+    }
+
+    @Test
+    fun `a kept anchor keeps a rider tracked where a fresh one is lost`() {
+        // Stop, then Undo, while aboard: the vehicle has left C, so the stop list has no C.
+        val aboard = f.snapshot(f.vehicle(InTransitTo, 40), mapOf(50 to 3.minutes))
+        assertNull(TrackingAnchor.from(aboard, f.requestWithDestination))
+
+        // The stopped session's anchor (LiveUpdateStoreTest covers its round trip) still knows C.
+        val state =
+            LiveUpdateStateCalculator.compute(
+                aboard,
+                f.requestWithDestination,
+                anchor,
+                wasOnTrip = true,
+                f.now,
+            )
+
+        assertEquals(LiveUpdatePhase.Riding, state.phase)
+        assertEquals("C", state.boardingStopName)
+        assertEquals("E", state.destinationStopName)
+    }
+
+    @Test
+    fun `anchor ignores a vehicle stopped at a stop that is not the boarding stop`() {
+        assertNull(
+            TrackingAnchor.from(
+                f.snapshot(f.vehicle(StoppedAt, 40)),
+                f.request.copy(stopSequence = null),
+            ),
+        )
     }
 
     @Test

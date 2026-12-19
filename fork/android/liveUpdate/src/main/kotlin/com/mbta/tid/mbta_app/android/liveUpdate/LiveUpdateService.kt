@@ -108,6 +108,7 @@ class LiveUpdateService : Service() {
                 // A service started with startForegroundService must call startForeground soon.
                 startInForeground(LiveUpdateNotification.placeholder(this))
                 val newRequest = LiveUpdateRequest.readFrom(intent)
+                store.clearStopped()
                 if (newRequest == null || koinOrNull() == null) {
                     finish(null, "start_invalid")
                 } else {
@@ -132,6 +133,16 @@ class LiveUpdateService : Service() {
                 }
             }
             ACTION_STOP -> finish(null, "user_stop")
+            ACTION_STOP_UNDOABLE -> {
+                request.value?.let { store.saveStopped(SavedSession(it, progress, startedAtMs)) }
+                finish(null, "user_stop_undoable")
+            }
+            ACTION_UNDO_STOP -> {
+                startInForeground(LiveUpdateNotification.placeholder(this))
+                if (!undoStop(LiveUpdateRequest.readFrom(intent))) {
+                    finish(null, "undo_nothing_saved")
+                }
+            }
             ACTION_DISMISSED -> onDismissed(startId)
             // A null intent is a sticky restart after the system killed the process.
             else -> if (request.value == null) restoreAfterRestart(startId)
@@ -191,10 +202,23 @@ class LiveUpdateService : Service() {
         return true
     }
 
+    /**
+     * Restores the session that [ACTION_STOP_UNDOABLE] kept, with its anchor, trip flag, boarding
+     * time and start time. A fresh start would lose them: once the vehicle has left the boarding
+     * stop, a new anchor can't be found and tracking would end with "Already past".
+     */
+    private fun undoStop(undone: LiveUpdateRequest?): Boolean {
+        val saved =
+            restorableStop(store.takeStopped(), undone, System.currentTimeMillis()) ?: return false
+        if (koinOrNull() == null) return false
+        diagnostics.record("undo_stop trip=${saved.request.tripId}")
+        startSession(saved.request, saved.progress, saved.startedAtMs, isRestore = true)
+        return true
+    }
+
     private fun loadFreshSession(): SavedSession? {
         val saved = store.load() ?: return null
-        val age = (System.currentTimeMillis() - saved.startedAtMs).milliseconds
-        if (age > LiveUpdateWatchdog.MAX_DURATION || age.isNegative()) {
+        if (!isFresh(saved, System.currentTimeMillis())) {
             store.clear()
             return null
         }
@@ -323,6 +347,9 @@ class LiveUpdateService : Service() {
                             before.boardingTime,
                         )
                     }
+                // A new destination arrived while this computed. Don't publish the old one: the
+                // combine emits again with the new request.
+                if (request.value != currentRequest) return@collect
                 progress =
                     TrackingProgress(
                         anchor = anchor,
@@ -562,8 +589,32 @@ class LiveUpdateService : Service() {
         const val ACTION_RESUME = "com.mbta.tid.mbta_app.android.liveUpdate.RESUME"
         const val ACTION_UPDATE = "com.mbta.tid.mbta_app.android.liveUpdate.UPDATE"
         const val ACTION_STOP = "com.mbta.tid.mbta_app.android.liveUpdate.STOP"
+        /**
+         * "Stop tracking" on the trip page: stops, and keeps the session for [ACTION_UNDO_STOP].
+         */
+        const val ACTION_STOP_UNDOABLE = "com.mbta.tid.mbta_app.android.liveUpdate.STOP_UNDOABLE"
+        /** Undo after [ACTION_STOP_UNDOABLE]. Carries the stopped request. */
+        const val ACTION_UNDO_STOP = "com.mbta.tid.mbta_app.android.liveUpdate.UNDO_STOP"
         const val ACTION_DISMISSED = "com.mbta.tid.mbta_app.android.liveUpdate.DISMISSED"
 
         private val TICK_INTERVAL = 15.seconds
+
+        /** True if [saved] started less than the maximum tracking time before [nowMs]. */
+        internal fun isFresh(saved: SavedSession, nowMs: Long): Boolean {
+            val age = (nowMs - saved.startedAtMs).milliseconds
+            return !age.isNegative() && age <= LiveUpdateWatchdog.MAX_DURATION
+        }
+
+        /**
+         * The stopped session that an Undo for [undone] restores: the same trip, and not past the
+         * maximum tracking time. Null if there is none.
+         */
+        internal fun restorableStop(
+            stopped: SavedSession?,
+            undone: LiveUpdateRequest?,
+            nowMs: Long,
+        ): SavedSession? = stopped?.takeIf {
+            undone != null && it.request.tripId == undone.tripId && isFresh(it, nowMs)
+        }
     }
 }

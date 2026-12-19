@@ -289,6 +289,16 @@ internal class LiveTripLayerModel(private val saved: SavedStateHandle) : ViewMod
         saved[KEY] = LiveTripLayer.save(next)
     }
 
+    /**
+     * The open trip's tracked request changed, for example to a new destination. Keeps it, so the
+     * page after tracking ends, and a restore after process death, use the latest one.
+     */
+    fun retarget(request: LiveUpdateRequest) {
+        val current = _opened.value ?: return
+        if (current.request.tripId != request.tripId || current.request == request) return
+        open(current.copy(request = request))
+    }
+
     /** Closes the layer. The page's view models stay until it has faded out: see [releasePage]. */
     fun close() {
         _opened.value = null
@@ -408,6 +418,7 @@ private fun LiveTripLayerContent(
                         current.vehicleId,
                         onBack = ::back,
                         onOpenStop = { leave(LiveUpdateDeepLink.stopLink(it)) },
+                        onRetarget = model::retarget,
                     )
                 }
             }

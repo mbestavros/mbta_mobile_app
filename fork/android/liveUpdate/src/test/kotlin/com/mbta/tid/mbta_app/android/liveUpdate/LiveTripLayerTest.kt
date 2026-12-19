@@ -110,6 +110,20 @@ class LiveTripLayerTest {
         assertEquals(opened.copy(vehicleId = "v2", coldStart = true), model.opened.value)
     }
 
+    @Test
+    fun `a new destination of the open trip is saved, and another trip's is ignored`() {
+        val saved = SavedStateHandle()
+        val model = LiveTripLayerModel(saved)
+        model.open(opened.copy(coldStart = true))
+
+        model.retarget(f.requestWithDestination)
+        model.retarget(f.requestWithDestination.copy(tripId = "other"))
+
+        val expected = opened.copy(request = f.requestWithDestination, coldStart = true)
+        assertEquals(expected, model.opened.value)
+        assertEquals(expected, LiveTripLayerModel(saved).opened.value)
+    }
+
     private val tripId = f.request.tripId
     private val other = LiveTripLayer.Opened(f.request.copy(tripId = "other"), null)
 

@@ -82,7 +82,7 @@
     <string name="live_update_card_clear_destination">Clear destination (%1$s)</string>
     <string name="live_update_card_stop">Stop tracking</string>
     <string name="live_update_card_enable">Turn on Live Updates in settings</string>
-    <!-- Read by screen readers for the card's ⋮ button, which holds Clear destination and Stop tracking. -->
+    <!-- Read by screen readers for the card's ⋯ (more) button, which holds Clear destination and Stop tracking. -->
     <string name="live_update_card_options">Tracking options</string>
     <!-- Labels under the card's big numbers, such as "6 min" over "until boarding". -->
     <string name="live_update_stat_until_boarding">until boarding</string>
