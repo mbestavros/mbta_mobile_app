@@ -298,15 +298,18 @@ class LiveUpdateOverlayAccessibilityTest {
     fun cardStatsReadAsOneItemEachAndTheFirstIsTheHeading() {
         setCard(destinationName = null)
 
-        // "4 min" over "until boarding", then when it leaves, "1" over "stop away", and the nudge.
-        compose
-            .onNode(hasText("4 min") and hasText(string(R.string.live_update_stat_until_boarding)))
-            .assert(isHeading)
+        // "4 min until boarding at C", then "1" over "stop away", and the nudge.
         compose
             .onNode(
-                hasText(string(R.string.live_update_stat_leaves, waitingState.boardingStopName)),
+                hasText("4 min") and
+                    hasText(
+                        string(
+                            R.string.live_update_stat_until_boarding_at,
+                            waitingState.boardingStopName,
+                        ),
+                    ),
             )
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
+            .assert(isHeading)
         compose
             .onNode(hasText("1") and hasText("stop away"))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Heading))
@@ -348,8 +351,67 @@ class LiveUpdateOverlayAccessibilityTest {
                     .copy(boardingStopName = long, destinationStopName = long)
                     .copy(label = LiveUpdateLabel.Boarding, rideDuration = 75.minutes),
             // A long value shrinks to fit, but its row keeps its height.
-            "long next stop" to riding.copy(nextStopName = long),
+            "long next stop" to riding.copy(label = later, nextStopName = long),
+            // A long label gives way to a short one, still on one line.
+            "long boarding stop" to waitingState.copy(boardingStopName = long),
+            "long destination" to riding.copy(destinationStopName = long),
+            "long destination, arriving" to
+                riding.copy(destinationStopName = long, label = LiveUpdateLabel.Arriving),
+            "no predictions, destination" to state(f.snapshot(null), f.requestWithDestination),
         )
+    }
+
+    // Native graphics: the label is picked by measuring it.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun cardShowsAShortLabelWhenTheStopNameDoesNotFitButReadsTheFullOne() {
+        val long = "Massachusetts Avenue and Harvard Street Busway"
+        val full = string(R.string.live_update_stat_until_boarding_at, long)
+        compose.setContent {
+            MyApplicationTheme {
+                Box(Modifier.width(360.dp)) {
+                    LiveTripStatusCardContent(
+                        state = waitingState.copy(boardingStopName = long),
+                        canPostPromoted = true,
+                        destinationName = null,
+                        onClearDestination = {},
+                        onStop = {},
+                        onOpenSettings = {},
+                    )
+                }
+            }
+        }
+
+        // On screen: "until boarding". Screen readers: the full label, in the heading.
+        compose
+            .onNode(
+                SemanticsMatcher.expectValue(
+                    ShownLabel,
+                    string(R.string.live_update_stat_until_boarding),
+                ),
+                useUnmergedTree = true,
+            )
+            .assertExists()
+        compose.onNode(hasText("4 min") and hasText(full)).assert(isHeading)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun cardShowsTheFullLabelWhenItFits() {
+        setCard(destinationName = null)
+
+        compose
+            .onNode(
+                SemanticsMatcher.expectValue(
+                    ShownLabel,
+                    string(
+                        R.string.live_update_stat_until_boarding_at,
+                        waitingState.boardingStopName,
+                    ),
+                ),
+                useUnmergedTree = true,
+            )
+            .assertExists()
     }
 
     /** The height of the card's numbers in each of [cardStates], at [fontScale]. */

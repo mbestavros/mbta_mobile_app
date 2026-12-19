@@ -86,6 +86,10 @@
     <string name="live_update_card_options">Tracking options</string>
     <!-- Labels under the card's big numbers, such as "6 min" over "until boarding". -->
     <string name="live_update_stat_until_boarding">until boarding</string>
+    <!-- %1$s is the boarding stop. Beside the countdown to boarding, such as "6 min". The card shows "until boarding" instead when the stop name doesn't fit. -->
+    <string name="live_update_stat_until_boarding_at">until boarding at %1$s</string>
+    <!-- Beside "Now" while the vehicle arrives, when "arriving at" and the stop name don't fit. -->
+    <string name="live_update_stat_arriving">arriving</string>
     <!-- %1$s is the destination stop. Under the arrival time there, such as "12:34 AM". -->
     <string name="live_update_stat_arrive_at">arrive at %1$s</string>
     <!-- Under the time on board, such as "20 min". -->
@@ -118,10 +122,14 @@
     <string name="live_update_stat_hours">%1$d hr %2$d min</string>
     <!-- A number of stops, such as "3". -->
     <string name="live_update_stat_count">%1$d</string>
-    <!-- Under a dash in the card's arrival slot when there is no destination: a tap on a stop of the page picks it. -->
+    <!-- Under a dash on the card when there is no destination: a tap on a stop of the page picks it. -->
     <string name="live_update_stat_tap_to_set">tap where you get off</string>
+    <!-- A shorter "tap where you get off", for when that doesn't fit. -->
+    <string name="live_update_stat_pick_short">pick your stop</string>
     <!-- %1$s is the boarding stop. Under the clock time the vehicle leaves it, such as "8:34 AM". -->
     <string name="live_update_stat_leaves">leaves %1$s</string>
+    <!-- A shorter "leaves %1$s", for when the stop name doesn't fit. -->
+    <string name="live_update_stat_leaves_short">leaves</string>
     <!-- Under the name of the next stop while riding, such as "Park Street". -->
     <string name="live_update_stat_next">next stop</string>
     <!-- A big number the trip doesn't have yet, such as the arrival before a destination is picked. -->

@@ -51,6 +51,10 @@ class LiveUpdateTextTest {
                 R.string.live_update_placeholder_text to "Finding your trip…",
                 R.string.live_update_overlay_choose_destination to "Choose destination",
                 R.string.live_update_stat_until_boarding to "until boarding",
+                R.string.live_update_stat_until_boarding_at to "until boarding at %1\$s",
+                R.string.live_update_stat_arriving to "arriving",
+                R.string.live_update_stat_pick_short to "pick your stop",
+                R.string.live_update_stat_leaves_short to "leaves",
                 R.string.live_update_stat_arrive_at to "arrive at %1\$s",
                 R.string.live_update_stat_ride to "ride",
                 R.string.live_update_stat_to to "to %1\$s",
@@ -191,11 +195,16 @@ class LiveUpdateTextTest {
     private fun summary(state: LiveUpdateState) =
         LiveUpdateTextFormatter.cardSummary(state, strings)
 
-    /** The hero and the three cells as (value, label), in reading order. Null for a blank cell. */
-    private fun slots(state: LiveUpdateState) =
-        summary(state).let { s ->
-            (listOf(s.hero) + s.cells).map { it?.let { it.value to it.label } }
-        }
+    /** The primary fact as (value, labels). */
+    private fun primary(state: LiveUpdateState) =
+        summary(state).primary?.let { it.value to it.labels }
+
+    /** The secondary facts as (value, full label), left to right. Null for a blank slot. */
+    private fun secondary(state: LiveUpdateState) =
+        summary(state).secondary.map { it?.let { it.value to it.label } }
+
+    private fun facts(state: LiveUpdateState) =
+        summary(state).let { listOf(it.primary) + it.secondary }.map { it?.fact }
 
     private val waitingNoDestination by lazy {
         state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 4.minutes)))
@@ -208,30 +217,77 @@ class LiveUpdateTextTest {
         )
     }
 
+    private val boarding by lazy {
+        state(f.snapshot(f.vehicle(StoppedAt, 30), mapOf(30 to 1.minutes)))
+    }
+
+    private val boardingAtClockTime by lazy {
+        state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 90.minutes)))
+    }
+
+    private val ridingToClockTime by lazy {
+        // While riding, the service remembers the boarding time, so the ride time is known.
+        riding(40, 3.minutes)
+            .copy(label = LiveUpdateLabel.ClockTime(f.now + 90.minutes), rideDuration = 20.minutes)
+    }
+
+    private val ridingArriving by lazy {
+        riding(50, 2.minutes).copy(label = LiveUpdateLabel.Arriving)
+    }
+
+    private val noPredictions by lazy { state(f.snapshot(null)) }
+
+    private val noPredictionsWithDestination by lazy {
+        state(f.snapshot(null), f.requestWithDestination)
+    }
+
+    /** One state for each stage and each case the catalog handles. */
+    private val cardStates by lazy {
+        listOf(
+            waitingNoDestination,
+            waitingWithDestination,
+            boarding,
+            boardingAtClockTime,
+            riding(40, 3.minutes),
+            riding(40, 3.minutes).copy(rideDuration = 20.minutes),
+            ridingToClockTime,
+            ridingArriving,
+            noPredictions,
+            noPredictionsWithDestination,
+            waitingWithDestination.copy(rideDuration = 75.minutes),
+        )
+    }
+
     @Test
-    fun `card while waiting without a destination shows when it leaves, stops away, and asks for a destination`() {
+    fun `card while waiting without a destination shows stops away and asks for a destination`() {
         assertEquals(
-            listOf(
-                "4 min" to "until boarding",
-                "9:30 AM" to "leaves C",
-                "1" to "stop away",
-                null to "tap where you get off",
-            ),
-            slots(waitingNoDestination),
+            "4 min" to listOf("until boarding at C", "until boarding"),
+            primary(waitingNoDestination),
+        )
+        assertEquals(
+            listOf("1" to "stop away", null to "tap where you get off"),
+            secondary(waitingNoDestination),
+        )
+        assertEquals(
+            listOf("tap where you get off", "pick your stop"),
+            summary(waitingNoDestination).secondary[1]?.labels,
         )
         assertNull(summary(waitingNoDestination).message)
     }
 
     @Test
-    fun `card while waiting with a destination shows when it leaves, the arrival and the ride`() {
+    fun `card while waiting with a destination shows the arrival and the ride`() {
         assertEquals(
-            listOf(
-                "4 min" to "until boarding",
-                "9:30 AM" to "leaves C",
-                "9:30 AM" to "arrive at E",
-                "8 min" to "ride",
-            ),
-            slots(waitingWithDestination),
+            "4 min" to listOf("until boarding at C", "until boarding"),
+            primary(waitingWithDestination),
+        )
+        assertEquals(
+            listOf("9:30 AM" to "arrive at E", "8 min" to "ride"),
+            secondary(waitingWithDestination),
+        )
+        assertEquals(
+            listOf("arrive at E", "arrival"),
+            summary(waitingWithDestination).secondary[0]?.labels,
         )
     }
 
@@ -244,7 +300,11 @@ class LiveUpdateTextTest {
                     mapOf(30 to 4.minutes),
                 ),
             )
-        val shown = slots(state).flatMap { listOf(it?.first, it?.second) }.joinToString()
+        val shown =
+            summary(state)
+                .let { listOf(it.primary) + it.secondary }
+                .flatMap { listOfNotNull(it?.value) + it?.labels.orEmpty() }
+                .joinToString()
 
         for (repeated in listOf("Red Line", "Alewife", "Not crowded")) {
             assertTrue("$repeated in $shown", repeated !in shown)
@@ -252,128 +312,176 @@ class LiveUpdateTextTest {
     }
 
     @Test
-    fun `card while boarding says now, skips the stops away, and puts blank cells last`() {
-        val state = state(f.snapshot(f.vehicle(StoppedAt, 30), mapOf(30 to 1.minutes)))
-        val (hero, first, second, third) = slots(state)
-
-        assertEquals("Now" to "boarding at C", hero)
-        // No "0 stops away" and no dash: the cells move on, and the blanks go last.
-        assertEquals(null to "tap where you get off", first)
-        assertNull(second)
-        assertNull(third)
+    fun `card while boarding says now, skips the stops away, and puts blank slots last`() {
+        assertEquals("Now" to listOf("boarding at C", "boarding"), primary(boarding))
+        // No "0 stops away" and no dash: the slot moves on, and the blank goes last.
+        assertEquals(listOf(null to "tap where you get off", null), secondary(boarding))
     }
 
     @Test
     fun `card with a clock-time countdown doesn't repeat it as the leaving time`() {
-        val state = state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 90.minutes)))
-        val facts = summary(state).let { listOf(it.hero) + it.cells }.map { it?.fact }
-
-        assertEquals("9:30 AM" to "boarding", slots(state).first())
-        assertTrue("$facts", CardFact.Leaves !in facts)
-        assertEquals(CardFact.StopsAway, facts[1])
+        assertEquals("9:30 AM" to listOf("boarding at C", "boarding"), primary(boardingAtClockTime))
+        assertTrue("${facts(boardingAtClockTime)}", CardFact.Leaves !in facts(boardingAtClockTime))
     }
 
     @Test
-    fun `card while riding counts down, then the arrival, stops left and next stop`() {
-        assertEquals(
-            listOf("3 min" to "to E", "9:30 AM" to "arrival", "2" to "stops left"),
-            slots(riding(40, 3.minutes)).take(3),
-        )
-        assertEquals("next stop", slots(riding(40, 3.minutes))[3]?.second)
+    fun `card while waiting without a destination falls back to when it leaves`() {
+        // Without a stops-away count or a stop to pick, "leaves" is the next most important.
+        val state = waitingNoDestination.copy(stopsAway = 0)
+
+        assertEquals(listOf(CardFact.PickDestination, CardFact.Leaves), facts(state).drop(1))
+        assertEquals(listOf("leaves C", "leaves"), summary(state).secondary[1]?.labels)
     }
 
     @Test
-    fun `card while riding toward a clock time moves the stops left up and adds the ride`() {
-        // While riding, the service remembers the boarding time, so the ride time is known.
-        val state =
-            riding(40, 3.minutes)
-                .copy(
-                    label = LiveUpdateLabel.ClockTime(f.now + 90.minutes),
-                    rideDuration = 20.minutes,
-                )
-        val facts = summary(state).let { listOf(it.hero) + it.cells }.map { it?.fact }
-
+    fun `card while riding counts down to the destination, then the arrival and stops left`() {
+        assertEquals("3 min" to listOf("to E"), primary(riding(40, 3.minutes)))
         assertEquals(
-            listOf(CardFact.Countdown, CardFact.StopsLeft, CardFact.NextStop, CardFact.Ride),
-            facts,
+            listOf("9:30 AM" to "arrival", "2" to "stops left"),
+            secondary(riding(40, 3.minutes)),
         )
+    }
+
+    @Test
+    fun `card while riding toward a clock time shows the stops left and the next stop`() {
+        assertEquals("9:30 AM" to listOf("at E"), primary(ridingToClockTime))
+        assertEquals(listOf("2" to "stops left", "D" to "next stop"), secondary(ridingToClockTime))
     }
 
     @Test
     fun `card while riding into the destination says now and doesn't repeat the arrival`() {
-        val state = riding(50, 2.minutes).copy(label = LiveUpdateLabel.Arriving)
-        val facts = summary(state).cells.map { it?.fact }
-
-        assertEquals("Now" to "arriving at E", slots(state).first())
-        assertTrue("$facts", CardFact.Arrival !in facts)
-        assertEquals(CardFact.StopsLeft, facts.first())
-    }
-
-    @Test
-    fun `card never shows a fact twice`() {
-        val states =
-            listOf(
-                waitingNoDestination,
-                waitingWithDestination,
-                state(f.snapshot(f.vehicle(StoppedAt, 30))),
-                state(f.snapshot(f.vehicle(InTransitTo, 20), mapOf(30 to 90.minutes))),
-                riding(40, 3.minutes),
-                riding(50, 2.minutes).copy(label = LiveUpdateLabel.Arriving),
-                state(f.snapshot(null)),
-            )
-
-        for (state in states) {
-            val facts = summary(state).let { listOf(it.hero) + it.cells }.mapNotNull { it?.fact }
-            assertEquals("$facts", facts.distinct(), facts)
-            assertEquals(CardSummary.CELLS, summary(state).cells.size)
-        }
-    }
-
-    @Test
-    fun `card's big numbers stay short`() {
-        val states =
-            listOf(
-                state(f.snapshot(f.vehicle(StoppedAt, 30))),
-                state(f.snapshot(f.vehicle(StoppedAt, 20), mapOf(30 to 10.seconds))),
-                riding(50, 2.minutes).copy(label = LiveUpdateLabel.Arriving),
-                riding(40, 3.minutes),
-            )
-
-        for (state in states) {
-            val numbers =
-                (listOf(summary(state).hero) + summary(state).cells).filter {
-                    it != null && it.fact != CardFact.NextStop
-                }
-            for (stat in numbers) {
-                val value = stat?.value ?: continue
-                assertTrue(value, value.length <= 8)
-            }
-        }
+        assertEquals("Now" to listOf("arriving at E", "arriving"), primary(ridingArriving))
+        assertEquals(listOf(CardFact.StopsLeft, CardFact.NextStop), facts(ridingArriving).drop(1))
     }
 
     @Test
     fun `card shows an hour-long ride in hours and minutes`() {
         val state = waitingWithDestination.copy(rideDuration = 75.minutes)
 
-        assertEquals("1 hr 15 min" to "ride", slots(state).last())
+        assertEquals("1 hr 15 min" to "ride", secondary(state).last())
     }
 
     @Test
-    fun `card without predictions keeps its cells, with dashes, not blanks`() {
-        val summary = summary(state(f.snapshot(null)))
-
-        assertNull(summary.message)
-        assertEquals(CardStat(CardFact.Countdown, null, "Waiting for predictions"), summary.hero)
-        assertEquals(listOf(null, null, null), summary.cells.map { it?.value })
-        assertTrue(summary.cells.all { it != null })
+    fun `card without predictions keeps its slots, with dashes, not blanks`() {
+        assertEquals(null to listOf("Waiting for predictions"), primary(noPredictions))
+        assertEquals(
+            listOf(null to "stops away", null to "tap where you get off"),
+            secondary(noPredictions),
+        )
+        assertEquals(
+            listOf(null to "arrive at E", null to "ride"),
+            secondary(noPredictionsWithDestination),
+        )
     }
 
     @Test
-    fun `card when finished shows why, without cells`() {
+    fun `card's facts keep their slots when predictions arrive`() {
+        assertEquals(facts(noPredictionsWithDestination), facts(waitingWithDestination))
+        assertEquals(facts(noPredictions), facts(waitingNoDestination))
+    }
+
+    @Test
+    fun `card when finished shows why, without facts`() {
         val state =
             waitingNoDestination.copy(phase = LiveUpdatePhase.Finished(FinishReason.TripEnded))
 
         assertEquals(CardSummary.message("Trip complete"), summary(state))
+    }
+
+    // The catalog's rules, so a fact added later can't break the card.
+
+    @Test
+    fun `catalog has one spec per fact, each shown at some stage`() {
+        val catalog = CardFacts.catalog
+
+        assertEquals(CardFact.entries.toSet(), catalog.map { it.fact }.toSet())
+        assertEquals(catalog.size, catalog.map { it.fact }.distinct().size)
+        for (spec in catalog) assertTrue("${spec.fact}", spec.importance.isNotEmpty())
+    }
+
+    @Test
+    fun `catalog ranks each fact uniquely within its line and stage`() {
+        for (stage in JourneyStage.entries) {
+            for (line in CardLine.entries) {
+                val ranks =
+                    CardFacts.catalog.filter { it.line == line }.mapNotNull { it.importance[stage] }
+                assertEquals("$stage $line $ranks", ranks.distinct(), ranks)
+                assertTrue("$stage $line $ranks", ranks.all { it >= 1 })
+            }
+        }
+    }
+
+    @Test
+    fun `catalog has a primary fact at every stage`() {
+        for (stage in JourneyStage.entries) {
+            assertTrue(
+                "$stage",
+                CardFacts.catalog.any { it.line == CardLine.Primary && stage in it.importance },
+            )
+        }
+    }
+
+    @Test
+    fun `card always has one primary fact and two secondary slots, with no fact twice`() {
+        for (state in cardStates) {
+            val summary = summary(state)
+            val shown = facts(state).filterNotNull()
+
+            assertTrue("$summary", summary.primary != null)
+            assertEquals(CardSummary.SECONDARY, summary.secondary.size)
+            assertEquals("$shown", shown.distinct(), shown)
+            // Blanks go last.
+            assertEquals(
+                "$summary",
+                summary.secondary.filterNotNull() +
+                    List(summary.secondary.count { it == null }) { null },
+                summary.secondary,
+            )
+        }
+    }
+
+    @Test
+    fun `card shows each fact only at its stages, in its line, by importance`() {
+        for (state in cardStates) {
+            val stage = JourneyStage.of(state)!!
+            val summary = summary(state)
+            val spec = CardFacts.catalog.associateBy { it.fact }
+
+            assertEquals(CardLine.Primary, spec.getValue(summary.primary!!.fact).line)
+            val ranks =
+                summary.secondary.filterNotNull().map {
+                    assertEquals(CardLine.Secondary, spec.getValue(it.fact).line)
+                    spec.getValue(it.fact).importance[stage] ?: error("${it.fact} shown at $stage")
+                }
+            assertEquals("$ranks", ranks.sorted(), ranks)
+        }
+    }
+
+    @Test
+    fun `card's labels go from longest to shortest`() {
+        for (state in cardStates) {
+            val stats = summary(state).let { listOf(it.primary) + it.secondary }.filterNotNull()
+            for (stat in stats) {
+                val lengths = stat.labels.map { it.length }
+                assertEquals("${stat.labels}", lengths.sortedDescending(), lengths)
+            }
+        }
+    }
+
+    @Test
+    fun `card's big numbers stay short`() {
+        for (state in cardStates) {
+            val numbers =
+                summary(state)
+                    .let { listOf(it.primary) + it.secondary }
+                    .filter {
+                        it != null && it.fact != CardFact.NextStop
+                    }
+            for (stat in numbers) {
+                val value = stat?.value ?: continue
+                assertTrue(value, value.length <= 11)
+            }
+        }
     }
 
     // Riding

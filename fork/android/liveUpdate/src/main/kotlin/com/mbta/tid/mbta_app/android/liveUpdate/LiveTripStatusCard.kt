@@ -20,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,17 +57,22 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -115,8 +121,8 @@ internal fun LiveTripStatusCard(
  *
  * The page around it already shows the route, the direction, the next stop, crowding and each
  * stop's time, so the card shows only what's new: big numbers from
- * [LiveUpdateTextFormatter.cardSummary] ([StatsGrid]) and the journey's progress. Clear destination
- * and Stop tracking are used rarely, so they sit in a ⋮ menu ([OptionsMenu]).
+ * [LiveUpdateTextFormatter.cardSummary] ([CardFactsBlock]) and the journey's progress. Clear
+ * destination and Stop tracking are used rarely, so they sit in a ⋮ menu ([OptionsMenu]).
  *
  * The page behind it is the route color, so the card is white like upstream's trip list cards, with
  * larger corners and type that mark it as the page's hero. Route color is the accent: the progress
@@ -162,21 +168,22 @@ internal fun LiveTripStatusCardContent(
                 OptionsMenu(destinationName, onClearDestination, onStop)
             }
         } else {
-            // While loading, the grid already has its shape, so the first state doesn't move it.
-            StatsGrid(
+            // While loading, the facts already have their shape, so the first state doesn't move
+            // them.
+            CardFactsBlock(
                 summary
                     ?: CardSummary(
                         CardStat(
                             CardFact.Countdown,
                             null,
-                            stringResource(R.string.live_update_placeholder_text),
+                            listOf(stringResource(R.string.live_update_placeholder_text)),
                         ),
-                        List(CardSummary.CELLS) { null },
+                        List(CardSummary.SECONDARY) { null },
                     ),
                 Modifier.padding(end = 12.dp),
             )
         }
-        // Under the numbers: the progress track, with ⋮ at its end while the grid fills the
+        // Under the numbers: the progress track, with ⋮ at its end while the facts fill the
         // rows above, and the settings nudge. The card has less end padding for ⋮, so the rest
         // add their own.
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -205,64 +212,125 @@ internal fun LiveTripStatusCardContent(
 }
 
 /**
- * The card's facts in a 2×2 grid with aligned columns: the hero (the countdown, larger, and the
- * card's heading) at the top start, then [CardSummary.cells] in reading order. Every value and
- * label is one line, and each value keeps its style's full line height even when it shrinks to fit,
- * so the grid's height depends on the font size only, never on the text.
+ * The card's facts ([CardFacts]): the primary fact on its own line, its big value and its label
+ * side by side, and the card's heading. Below it, [CardSummary.SECONDARY] smaller facts side by
+ * side, each a value over a label. Every value and label is one line, and each value keeps its
+ * style's full line height even when it shrinks to fit, so the block's height depends on the font
+ * size only, never on the text.
  */
 @Composable
-private fun StatsGrid(summary: CardSummary, modifier: Modifier = Modifier) {
-    val cells = summary.cells
+private fun CardFactsBlock(summary: CardSummary, modifier: Modifier = Modifier) {
     Column(
         modifier.testTag(CARD_STATS_TAG),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Bottom alignment puts the hero's label on the same line as its neighbor's.
+        PrimaryLine(summary.primary)
+        // Bottom alignment keeps both labels on one line when one value shrinks to fit.
         Row(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            StatCell(summary.hero, Typography.title1Bold, Modifier.weight(1f), heading = true)
-            StatCell(cells.getOrNull(0), Typography.title2Bold, Modifier.weight(1f))
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            StatCell(cells.getOrNull(1), Typography.title2Bold, Modifier.weight(1f))
-            StatCell(cells.getOrNull(2), Typography.title2Bold, Modifier.weight(1f))
+            repeat(CardSummary.SECONDARY) { index ->
+                SecondaryCell(summary.secondary.getOrNull(index), Modifier.weight(1f))
+            }
         }
     }
 }
 
 /**
- * A fact's value over its label, read as one item by screen readers. A new value of the same fact
- * rolls into place, and a different fact crossfades in. A value not known yet is a dash that screen
- * readers skip, so they hear only the label. A null [stat] is a blank cell of the same height.
+ * The primary fact as a sentence, "4 min until boarding at Harvard": the value large, and its label
+ * on the same baseline in the rest of the line. Screen readers hear it as one heading.
  */
 @Composable
-private fun StatCell(
-    stat: CardStat?,
-    style: TextStyle,
-    modifier: Modifier = Modifier,
-    heading: Boolean = false,
-) {
-    Column(modifier.semantics(mergeDescendants = true) { if (heading) heading() }) {
-        Box(contentAlignment = Alignment.BottomStart) {
-            // Holds the style's full line height, so a value that shrinks to fit (a long stop
-            // name) can't make its row shorter.
-            BasicText(" ", Modifier.clearAndSetSemantics {}, style = style, maxLines = 1)
-            if (stat != null) RollingText(stat.value, style, oneLine = true, key = stat.fact)
+private fun PrimaryLine(stat: CardStat?, modifier: Modifier = Modifier) {
+    val valueStyle = Typography.largeTitleBold
+    val labelStyle = Typography.headline
+    // Not alignByBaseline: a value rolling in reports its moving baseline, and the label would
+    // jump. Both sit on the bottom instead, and the label is raised by the difference of the two
+    // styles' descents, which puts it on the value's baseline.
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val raise =
+        remember(measurer, density, valueStyle, labelStyle) {
+            fun descent(style: TextStyle) =
+                measurer.measure(" ", style, maxLines = 1).let { it.size.height - it.firstBaseline }
+            with(density) { (descent(valueStyle) - descent(labelStyle)).coerceAtLeast(0f).toDp() }
         }
+    Row(
+        modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        StatValue(stat, valueStyle)
+        FittedLabel(
+            stat?.labels.orEmpty(),
+            labelStyle,
+            Modifier.weight(1f).padding(bottom = raise),
+        )
+    }
+}
+
+/**
+ * A secondary fact's value over its label, read as one item by screen readers. A null [stat] is a
+ * blank cell of the same height.
+ */
+@Composable
+private fun SecondaryCell(stat: CardStat?, modifier: Modifier = Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}) {
+        StatValue(stat, Typography.title2Bold)
+        FittedLabel(stat?.labels.orEmpty(), Typography.footnote)
+    }
+}
+
+/**
+ * A fact's value on one line. A new value of the same fact rolls into place, and a different fact
+ * crossfades in. A value not known yet is a dash that screen readers skip, so they hear only the
+ * label.
+ */
+@Composable
+private fun StatValue(stat: CardStat?, style: TextStyle, modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.BottomStart) {
+        // Holds the style's full line height, so a value that shrinks to fit (a long stop name)
+        // can't make its line shorter.
+        BasicText(" ", Modifier.clearAndSetSemantics {}, style = style, maxLines = 1)
+        if (stat != null) RollingText(stat.value, style, oneLine = true, key = stat.fact)
+    }
+}
+
+/**
+ * The longest of [labels] (longest first) that fits on one line, so a long stop name gives way to a
+ * short label ("until boarding") instead of an ellipsis. Only the last one is cut off. Screen
+ * readers always hear the first, in full. An empty [labels] still takes a line.
+ */
+@Composable
+private fun FittedLabel(labels: List<String>, style: TextStyle, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val maxWidth = constraints.maxWidth
+        val shown =
+            remember(labels, style, maxWidth, measurer) {
+                labels.firstOrNull {
+                    measurer.measure(it, style, maxLines = 1, softWrap = false).size.width <=
+                        maxWidth
+                } ?: labels.lastOrNull().orEmpty()
+            }
+        val full = labels.firstOrNull().orEmpty()
         Text(
-            stat?.label.orEmpty(),
-            style = Typography.footnote,
+            shown,
+            Modifier.clearAndSetSemantics {
+                if (full.isNotEmpty()) text = AnnotatedString(full)
+                this[ShownLabel] = shown
+            },
+            style = style,
             color = secondaryTextColor(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
+
+/** The label a [FittedLabel] shows on screen, for tests. Screen readers hear the full one. */
+internal val ShownLabel = SemanticsPropertyKey<String>("ShownLabel")
 
 /**
  * The card's rarely used actions, behind a ⋮ button: Clear destination (with a destination) and

@@ -308,3 +308,44 @@ controls now follow Material 3 Expressive in upstream's colors:
   fact crossfades.
 - **Tests.** The height test covers 10 states at font scale 1 and 2 under native graphics. A
   mutation that removes the line-height placeholder fails it at both scales.
+
+## Revision 6 (2026-12-19): a fact catalog and a sentence headline
+- **Problem.** Revision 5's grid showed four facts, but the hero no longer stood out, and the
+  hand-written recipes (a candidate list per cell) were hard to extend.
+- **Layout (option D).** Three facts. The primary fact is a sentence on its own line: the value in
+  `largeTitleBold` (36 sp) and its label in `headline` (17 sp) beside it, "4 min until boarding
+  at Harvard". Below, two `weight(1f)` cells, each a `title2Bold` value over a `footnote` label.
+  The ⋮ stays at the end of the track row. The label sits on the value's baseline by bottom
+  alignment plus the difference of the two styles' descents: `alignByBaseline` broke because a
+  value rolling in reports its moving baseline.
+- **Labels that fit.** Each fact gives its labels longest first ("until boarding at {stop}",
+  "until boarding"). `FittedLabel` measures them and shows the longest that fits on one line;
+  only the last can end in "…". Screen readers always hear the first.
+- **Catalog.** `LiveTripCardFacts.kt`: each `CardFactSpec` has a `CardLine` (primary or
+  secondary), an importance per `JourneyStage` (waiting without a destination, waiting with one,
+  riding; 1 is highest, missing means never), and a `resolve` that returns null when the fact
+  doesn't apply, including when the primary already says it. `CardFacts.summary` shows the top
+  primary fact and the top 2 secondary facts, by importance alone, left to right. A dash (not
+  known yet) keeps its slot, so facts fill in place when predictions arrive.
+
+  | Fact | Line | No dest | Dest | Riding | Doesn't apply when |
+  |---|---|---|---|---|---|
+  | Countdown | primary | 1 | 1 | 1 | – |
+  | Stops away | secondary | 1 | 4 | – | boarding, arriving, or 0 |
+  | Pick destination | secondary | 2 | – | – | – |
+  | Leaves | secondary | 3 | 3 | – | the countdown is a clock time |
+  | Arrival | secondary | – | 1 | 1 | riding, and the countdown is a clock time or "Now" |
+  | Ride | secondary | – | 2 | 4 | no ride time |
+  | Stops left | secondary | – | – | 2 | – |
+  | Next stop | secondary | – | – | 3 | no vehicle position |
+
+- **Adding a fact.** Add a `CardFact` and a `CardFactSpec` with its line, importances and
+  `resolve`. The catalog tests check that each fact has one spec, a stage, and an importance no
+  other fact in its line shares at that stage.
+- **Change from the plan.** The plan ranked known values before unknown ones. That would let a
+  dash and a known fact swap places when predictions arrive, and it ranked the nudge (always a
+  dash) below "leaves". Importance alone keeps each fact in its slot.
+- **Tests.** Per-stage results, catalog and selection invariants, labels longest first, the
+  height test over 14 states at font scale 1 and 2, and a short label on screen with the full
+  one read by TalkBack. Mutations that disable label fitting or remove the line-height
+  placeholder each fail a test.

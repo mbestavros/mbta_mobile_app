@@ -23,13 +23,15 @@ notification with a progress bar.
     TalkBack reads what a tap does ("Open trip tracking" or "Choose destination").
 - On the fork's trip page, a status card sits under the header, outside the scrolling list, so it
   shows at every sheet height. It leaves out the route, direction and crowding the page shows,
-  and shows up to four facts from `LiveUpdateTextFormatter.cardSummary` in a 2×2 grid: the
-  countdown (larger, top start), then three cells picked by a recipe for the stage. While
-  waiting: when it leaves the boarding stop, the stops away, then the arrival and the ride, or
-  "tap where you get off" without a destination. While riding: the arrival, the stops left, the
-  next stop, then the ride. A cell never repeats the countdown (a clock-time countdown drops
-  "leaves" or the arrival). It shows a dash only for a value not known yet, and blank cells go
-  last. Below the grid is the notification's progress bar (its segments and points, and the
+  and shows three facts picked from a catalog (`LiveTripCardFacts.kt`): a primary fact as a
+  sentence on its own line ("4 min until boarding at Harvard"), and two secondary facts side by
+  side below it. Each fact in the catalog has a line, an importance at each stage of the trip,
+  and a rule for when it doesn't apply; the card shows the most important ones. Without a
+  destination: stops away and "tap where you get off". With one: the arrival and the ride.
+  Riding: the arrival and the stops left, or the stops left and the next stop when the countdown
+  is already the arrival time. A label that doesn't fit gives way to a shorter one ("until
+  boarding"), and screen readers hear the full one. A dash means a value not known yet, and
+  blank slots go last. Below the facts is the notification's progress bar (its segments and points, and the
   vehicle's mode icon as the tracker), with the ⋮ button at its end. Every value and label is
   one line, and each value keeps its full line height when it shrinks to fit, so the card keeps
   one height while the trip is under way. Tap a later stop in upstream's list, or its pin on the map: a menu offers
@@ -114,7 +116,7 @@ The feature does not change upstream. Everything is in this folder:
 | `LiveTripStopFilter` | `TripStopsMapViewModel` wraps the page's `MapViewModel` so `HomeMapView` gets a `TripStopsLayerManager`. After each `addLayers` with `StopLayerGenerator.State.TripDetails`, it sets each stop layer's filter to upstream's generated filter and the trip's station IDs. Before the trip's stops load, it changes nothing. |
 | `LiveTripPageLifecycle` | Each trip page's own `LifecycleOwner`, provided as `LocalLifecycleOwner` around the page. It follows `MainActivity`'s and is destroyed when the page leaves, so whatever waits for ON_DESTROY (Mapbox's view annotations) lets go of the closed page. |
 | `LiveTripDestination` | `destinationFor` maps a tapped station to the trip's first visit after boarding that the vehicle hasn't reached, and `StopActionSheet` is the "Set as destination" / "View stop details" menu. `LiveTripRoute` opens it for a tap on a list row or a map pin. |
-| `LiveTripStatusCard` | The status card on the fork's trip page: facts (`cardSummary`: a hero and three recipe-picked cells, in a 2×2 grid) and the progress track, the promoted-notification warning, and a ⋮ menu with "Clear destination" and "Stop tracking". |
+| `LiveTripStatusCard` | The status card on the fork's trip page: facts (`cardSummary`, from the `LiveTripCardFacts` catalog: a primary sentence and two secondary cells) and the progress track, the promoted-notification warning, and a ⋮ menu with "Clear destination" and "Stop tracking". |
 | `LiveUpdateProgress` | The progress bar's segments, points and tracker rule, shared by the notification's `ProgressStyle` and the status card |
 | `ExpressiveMotion` | Material 3 Expressive springs and the press shape morph for the fork's controls |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |
@@ -243,8 +245,10 @@ Test on a phone:
    destination" (with the stop name) and "Stop tracking" items read their labels. At the largest
    font size, check that each of the card's numbers stays on one line (it shrinks to fit), and
    that while boarding or arriving the first number reads "Now". Pick a destination, then clear
-   it: the cells change without the card changing height. While riding, check the next stop
-   cell, and that a long stop name shrinks or ends in "…" on one line.
+   it: the facts change without the card changing height. With a long bus stop name, check
+   that the headline shows "until boarding" on one line and TalkBack reads the stop name. While
+   riding toward a clock time, check the next stop, and that a long stop name shrinks or ends in
+   "…" on one line.
 4. Go to Favorites, Nearby and More. Check that the bar shows the trip's status above the tabs.
    Before the vehicle departs, tap it. Check that stop details opens at the boarding station with
    the trip selected. From More, the app restarts its screen first. It must not close. Check that

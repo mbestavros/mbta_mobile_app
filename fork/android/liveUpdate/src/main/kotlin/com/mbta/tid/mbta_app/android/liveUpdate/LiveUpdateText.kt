@@ -42,46 +42,6 @@ data class LiveUpdateText(
     val subText: String? = null,
 )
 
-/** Which fact a [CardStat] is, so the card can tell a new value from a different fact. */
-enum class CardFact {
-    /** Until boarding, or to the destination while riding. */
-    Countdown,
-    /** When the vehicle leaves the boarding stop. */
-    Leaves,
-    /** When the vehicle reaches the destination. */
-    Arrival,
-    /** The time on board. */
-    Ride,
-    StopsAway,
-    StopsLeft,
-    NextStop,
-    /** No destination yet: a tap on a stop picks one. */
-    PickDestination,
-}
-
-/**
- * One of the trip page card's facts: [value] ("6 min") over [label] ("until boarding"). A null
- * [value] is a fact the trip will have but doesn't yet: the card shows a dash over the label.
- */
-data class CardStat(val fact: CardFact, val value: String?, val label: String)
-
-/**
- * The trip page card's facts: the [hero] (the countdown, larger, at the top start) and three
- * [cells] (top end, bottom start, bottom end), each null when there is nothing for it. A finished
- * trip has only a [message].
- */
-data class CardSummary(
-    val hero: CardStat?,
-    val cells: List<CardStat?>,
-    val message: String? = null,
-) {
-    companion object {
-        const val CELLS = 3
-
-        fun message(message: String) = CardSummary(null, emptyList(), message)
-    }
-}
-
 object LiveUpdateTextFormatter {
     /** The status chip shows its text in full only up to 7 characters. */
     const val MAX_CHIP_LENGTH = 7
@@ -330,205 +290,22 @@ object LiveUpdateTextFormatter {
             LiveUpdateLabel.Unknown -> null
         }?.takeIf { it.length <= MAX_CHIP_LENGTH }
 
-    /**
-     * The trip page card's numbers: the [CardSummary.hero] (the countdown) and three
-     * [CardSummary.cells], picked by a recipe for the trip's stage. Each cell takes the first of
-     * its candidates that applies and isn't already shown, so the card shows the most useful facts
-     * it has and never repeats the hero:
-     * - Waiting: when it leaves the boarding stop, the stops away, then the arrival and the ride
-     *   (with a destination) or the nudge to pick one (without).
-     * - Riding: the arrival, the stops left, the next stop, then the ride.
-     *
-     * A cell's value is null (a dash) only when the fact applies but isn't known yet, such as
-     * before the first prediction. A cell that nothing fills is null (blank). A finished trip has
-     * only [CardSummary.message].
-     */
-    fun cardSummary(state: LiveUpdateState, strings: StringLookup): CardSummary {
-        val phase = state.phase
-        if (phase is LiveUpdatePhase.Finished) {
-            return CardSummary.message(finishedText(phase.reason, state, strings))
-        }
-        return if (phase == LiveUpdatePhase.Riding) ridingSummary(state, strings)
-        else waitingSummary(state, strings)
-    }
-
-    private fun waitingSummary(state: LiveUpdateState, strings: StringLookup): CardSummary {
-        val label = state.label
-        val unknown = label == LiveUpdateLabel.Unknown
-        val hero =
-            countdown(state, strings) {
-                when (label) {
-                    LiveUpdateLabel.Boarding ->
-                        strings.string(
-                            R.string.live_update_stat_boarding_at,
-                            state.boardingStopName,
-                        )
-                    LiveUpdateLabel.Arriving ->
-                        strings.string(
-                            R.string.live_update_stat_arriving_at,
-                            state.boardingStopName,
-                        )
-                    is LiveUpdateLabel.ClockTime ->
-                        strings.string(R.string.live_update_stat_boarding)
-                    else -> strings.string(R.string.live_update_stat_until_boarding)
-                }
-            }
-        // A clock-time hero already says when the vehicle leaves.
-        val leaves =
-            fact(
-                CardFact.Leaves,
-                state.boardingTime?.let { strings.clockTime(it) },
-                strings.string(R.string.live_update_stat_leaves, state.boardingStopName),
-                applies = label !is LiveUpdateLabel.ClockTime,
-                unknown = unknown,
-            )
-        // While boarding or arriving, the vehicle is here: no stops away. Without a vehicle
-        // position, the count isn't known yet.
-        val atStop = label == LiveUpdateLabel.Boarding || label == LiveUpdateLabel.Arriving
-        val stopsAway = state.stopsAway?.takeIf { it > 0 }
-        val away =
-            fact(
-                CardFact.StopsAway,
-                stopsAway?.let { strings.string(R.string.live_update_stat_count, it) },
-                strings.plural(R.plurals.live_update_stat_stops_away, stopsAway ?: PLURAL_MANY),
-                applies = !atStop && state.stopsAway != 0,
-                unknown = state.stopsAway == null,
-            )
-        val destination = state.destinationStopName
-        if (destination == null) {
-            val pick =
-                CardStat(
-                    CardFact.PickDestination,
-                    null,
-                    strings.string(R.string.live_update_stat_tap_to_set),
-                )
-            return CardSummary(hero, fill(listOf(leaves, away), listOf(away, pick), listOf(pick)))
-        }
-        val arrival =
-            fact(
-                CardFact.Arrival,
-                state.destinationArrival?.let { strings.clockTime(it) },
-                strings.string(R.string.live_update_stat_arrive_at, destination),
-                unknown = unknown,
-            )
-        val ride =
-            fact(
-                CardFact.Ride,
-                state.rideDuration?.let { durationValue(it, strings) },
-                strings.string(R.string.live_update_stat_ride),
-                unknown = unknown,
-            )
-        return CardSummary(
-            hero,
-            fill(listOf(leaves, away), listOf(arrival), listOf(ride, away)),
-        )
-    }
-
-    private fun ridingSummary(state: LiveUpdateState, strings: StringLookup): CardSummary {
-        val destination = state.destinationStopName ?: state.targetStopName
-        val label = state.label
-        val unknown = label == LiveUpdateLabel.Unknown
-        val hero =
-            countdown(state, strings) {
-                when (label) {
-                    LiveUpdateLabel.Arriving ->
-                        strings.string(R.string.live_update_stat_arriving_at, destination)
-                    is LiveUpdateLabel.ClockTime ->
-                        strings.string(R.string.live_update_stat_at, destination)
-                    else -> strings.string(R.string.live_update_stat_to, destination)
-                }
-            }
-        // A clock-time hero is the arrival time, and "Now" while arriving says it too.
-        val arrival =
-            fact(
-                CardFact.Arrival,
-                state.destinationArrival?.let { strings.clockTime(it) },
-                strings.string(R.string.live_update_stat_arrival),
-                applies = label !is LiveUpdateLabel.ClockTime && label != LiveUpdateLabel.Arriving,
-                unknown = unknown,
-            )
-        val stopsLeft = state.stopsLeft?.coerceAtLeast(0)
-        val left =
-            fact(
-                CardFact.StopsLeft,
-                stopsLeft?.let { strings.string(R.string.live_update_stat_count, it) },
-                strings.plural(R.plurals.live_update_stat_stops_left, stopsLeft ?: PLURAL_MANY),
-                unknown = stopsLeft == null,
-            )
-        // Without a vehicle position there is no next stop to show, so the cell moves on.
-        val next =
-            fact(
-                CardFact.NextStop,
-                state.nextStopName,
-                strings.string(R.string.live_update_stat_next),
-            )
-        val ride =
-            fact(
-                CardFact.Ride,
-                state.rideDuration?.let { durationValue(it, strings) },
-                strings.string(R.string.live_update_stat_ride),
-            )
-        return CardSummary(
-            hero,
-            fill(listOf(arrival, left), listOf(left, next), listOf(next, ride)),
-        )
-    }
-
-    /** The hero: the countdown over [label], or a dash over "Waiting for predictions". */
-    private inline fun countdown(
-        state: LiveUpdateState,
-        strings: StringLookup,
-        label: () -> String,
-    ): CardStat =
-        statTime(state.label, strings)?.let { CardStat(CardFact.Countdown, it, label()) }
-            ?: CardStat(CardFact.Countdown, null, strings.string(R.string.live_update_wait_unknown))
-
-    /**
-     * A candidate for a cell: the fact with its [value], a dash when the value is [unknown] (not
-     * known yet), or null when it doesn't apply or the trip doesn't have it.
-     */
-    private fun fact(
-        fact: CardFact,
-        value: String?,
-        label: String,
-        applies: Boolean = true,
-        unknown: Boolean = false,
-    ): CardStat? =
-        when {
-            !applies -> null
-            value != null -> CardStat(fact, value, label)
-            unknown -> CardStat(fact, null, label)
-            else -> null
-        }
-
-    /**
-     * The cells, in order: each takes the first of its candidates that exists and that an earlier
-     * cell didn't take. A cell with none is null, and the blanks go last, so a missing fact never
-     * leaves a gap before the ones shown.
-     */
-    private fun fill(vararg cells: List<CardStat?>): List<CardStat?> {
-        val used = mutableSetOf<CardFact>()
-        val filled = cells.map { candidates ->
-            candidates.firstOrNull { it != null && it.fact !in used }?.also { used += it.fact }
-        }
-        return filled.filterNotNull() + List(filled.count { it == null }) { null }
-    }
-
-    /** A count that picks the plural label ("stops left") for a cell without a count. */
-    private const val PLURAL_MANY = 2
+    /** The trip page card's facts. See [CardFacts]. */
+    fun cardSummary(state: LiveUpdateState, strings: StringLookup): CardSummary =
+        CardFacts.summary(state, strings)
 
     /**
      * The countdown as a big number: "6 min", "10:45 PM", or "Now" while boarding or arriving, so
      * the number stays short. The label says what is happening now.
      */
-    private fun statTime(label: LiveUpdateLabel, strings: StringLookup): String? =
+    internal fun statTime(label: LiveUpdateLabel, strings: StringLookup): String? =
         when (label) {
             LiveUpdateLabel.Boarding,
             LiveUpdateLabel.Arriving -> strings.string(R.string.live_update_stat_now)
             else -> shortTime(label, strings)
         }
 
-    private fun durationValue(duration: kotlin.time.Duration, strings: StringLookup): String {
+    internal fun durationValue(duration: kotlin.time.Duration, strings: StringLookup): String {
         val totalMinutes = duration.inWholeMinutes.toInt().coerceAtLeast(1)
         return if (totalMinutes < 60) {
             strings.string(R.string.live_update_short_minutes, totalMinutes)
@@ -537,7 +314,7 @@ object LiveUpdateTextFormatter {
         }
     }
 
-    private fun finishedText(
+    internal fun finishedText(
         reason: FinishReason,
         state: LiveUpdateState,
         strings: StringLookup,
