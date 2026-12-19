@@ -384,7 +384,13 @@ class LiveUpdateService : Service() {
                         LiveUpdateDeepLink.vehicleId(currentRequest, snapshot),
                         snapshot.global,
                     )
-                val content = LiveUpdateNotification.ongoingContent(state, text, target)
+                val content =
+                    LiveUpdateNotification.ongoingContent(
+                        state,
+                        text,
+                        target,
+                        localOnly = !LiveUpdateSettings.showOnWatch(this),
+                    )
                 if (content != lastPosted) {
                     lastPosted = content
                     val notification = LiveUpdateNotification.ongoing(this, state, text, target)

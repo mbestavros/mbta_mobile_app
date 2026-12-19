@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fork-only strings. English only: other locales fall back to these. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="fork_settings_title">Fork settings</string>
+    <!-- Launcher shortcut (long-press the app icon). -->
+    <string name="fork_settings_shortcut_short">Settings</string>
+    <string name="fork_settings_shortcut_long">Fork settings</string>
+
+    <string name="fork_settings_previews_title">Upstream previews</string>
+    <string name="fork_settings_previews_note">Features MBTA is still building. They may be unfinished or change without notice.</string>
+
+    <string name="fork_settings_about_title">About</string>
+    <string name="fork_settings_about_version">Version</string>
+    <string name="fork_settings_about_version_value">%1$s (build %2$d)</string>
+    <string name="fork_settings_about_commit">Commit</string>
+    <string name="fork_settings_about_source">Source code</string>
+    <string name="fork_settings_about_releases">Releases</string>
+    <string name="fork_settings_about_note">A fork of the MBTA Go app. The version is the MBTA Go release it is based on.</string>
+</resources>

@@ -140,4 +140,21 @@ class OverlayDecisionTest {
         assertNull(OverlayDecision.from(tripPage(otherFilter), tracked).pinStationId)
         assertNull(OverlayDecision.from(tripPage(trackedFilter), session()).pinStationId)
     }
+
+    @Test
+    fun `the chip shows while a trip is tracked, unless it is turned off in settings`() {
+        assertTrue(OverlayDecision.from(entryScreen, session()).showsChip)
+        assertFalse(OverlayDecision.from(entryScreen, session(), chipEnabled = false).showsChip)
+        assertFalse(OverlayDecision.from(entryScreen, null).showsChip)
+    }
+
+    @Test
+    fun `turning the chip off still offers Track this trip and keeps the chip's other rules`() {
+        val tracked = session(f.requestWithDestination)
+        val on = OverlayDecision.from(tripPage(otherFilter), tracked)
+        val off = OverlayDecision.from(tripPage(otherFilter), tracked, chipEnabled = false)
+
+        assertEquals(otherFilter, off.trackFilter)
+        assertEquals(on.copy(showsChip = false), off)
+    }
 }

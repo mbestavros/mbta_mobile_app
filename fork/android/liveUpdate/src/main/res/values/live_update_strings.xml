@@ -151,4 +151,29 @@
 
     <!-- Read by screen readers when the fork's trip page opens over the app. -->
     <string name="live_trip_layer_title">Tracked trip</string>
+
+    <!-- The trip card's ⋯ menu: opens the fork's settings. -->
+    <string name="live_update_card_settings">Settings</string>
+
+    <!-- The Live Updates section of the fork's settings. -->
+    <string name="live_update_settings_title">Live Updates</string>
+    <string name="live_update_settings_chip">Show the tracked trip in the app</string>
+    <string name="live_update_settings_chip_note">A pill at the bottom of every screen. When it\'s off, open the trip from the notification.</string>
+    <string name="live_update_settings_watch">Show on watch</string>
+    <string name="live_update_settings_watch_note">Send Live Updates to a connected watch. A change shows at the next update.</string>
+    <string name="live_update_settings_notifications">Notification settings</string>
+    <string name="live_update_settings_notifications_note">Lock screen, status bar and sound</string>
+    <!-- %1$s is the tracked trip, such as "47 to Central Square". -->
+    <string name="live_update_settings_stop_note">Tracking %1$s</string>
+    <string name="live_update_settings_stop_text">You\'re tracking %1$s.</string>
+    <string name="live_update_settings_stop_text_unknown">You\'re tracking a trip.</string>
+    <string name="live_update_settings_keep">Keep tracking</string>
+
+    <!-- The Live Update diagnostics page of the fork's settings. -->
+    <string name="live_update_diagnostics_title">Live Update diagnostics</string>
+    <string name="live_update_diagnostics_note">Why tracking ended or reconnected, and why the app was closed</string>
+    <string name="live_update_diagnostics_share">Share</string>
+    <string name="live_update_diagnostics_clear">Clear</string>
+    <string name="live_update_diagnostics_empty">Nothing recorded yet.</string>
+    <string name="live_update_diagnostics_share_subject">Live Update diagnostics</string>
 </resources>

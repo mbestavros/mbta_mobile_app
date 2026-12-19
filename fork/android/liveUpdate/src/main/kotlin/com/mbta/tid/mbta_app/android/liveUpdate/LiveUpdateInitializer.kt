@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import com.mbta.tid.mbta_app.android.forkSettings.ForkSettingsSections
 
 /**
  * Starts the Live Update feature without changes to MainApplication.
@@ -17,6 +18,8 @@ import android.os.Looper
 class LiveUpdateInitializer : ContentProvider() {
     override fun onCreate(): Boolean {
         val application = context?.applicationContext as? Application ?: return false
+        // Before any activity starts, so the settings screen always has the section.
+        ForkSettingsSections.register(LiveUpdateSettingsSection)
         Handler(Looper.getMainLooper()).post { LiveUpdateBootstrap.start(application) }
         return true
     }

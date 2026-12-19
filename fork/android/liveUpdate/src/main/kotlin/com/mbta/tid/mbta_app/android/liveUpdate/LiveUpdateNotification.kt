@@ -85,12 +85,15 @@ object LiveUpdateNotification {
         val routeType: RouteType?,
         /** The marker is shown only while the vehicle position is known. */
         val showTracker: Boolean,
+        /** Kept off watches ([LiveUpdateSettings.SHOW_ON_WATCH]). A change posts again. */
+        val localOnly: Boolean = false,
     )
 
     fun ongoingContent(
         state: LiveUpdateState,
         text: LiveUpdateText,
         target: LiveUpdateDeepLink.Target?,
+        localOnly: Boolean = false,
     ): OngoingContent =
         OngoingContent(
             text,
@@ -103,6 +106,7 @@ object LiveUpdateNotification {
             state.routePill,
             state.routeType,
             LiveUpdateProgress.showsTracker(state),
+            localOnly,
         )
 
     /** @param target opens the tracked trip when the user taps the notification. */
@@ -140,6 +144,7 @@ object LiveUpdateNotification {
             .setContentIntent(openAppIntent(context))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
+            .setLocalOnly(localOnly(context))
             .setTimeoutAfter(FINAL_TIMEOUT_MS)
             .build()
 
@@ -164,6 +169,7 @@ object LiveUpdateNotification {
             )
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
+            .setLocalOnly(localOnly(context))
             .setTimeoutAfter(RESUME_TIMEOUT_MS)
             .build()
 
@@ -175,6 +181,7 @@ object LiveUpdateNotification {
             .setSmallIcon(R.drawable.app_icon_monochrome)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setLocalOnly(localOnly(context))
             .setRequestPromotedOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -182,6 +189,9 @@ object LiveUpdateNotification {
             .setContentIntent(contentIntent)
             .setDeleteIntent(dismissedIntent(context))
             .addAction(0, context.getString(R.string.live_update_action_stop), stopIntent(context))
+
+    /** True to keep notifications off connected watches, as the fork's settings say. */
+    private fun localOnly(context: Context): Boolean = !LiveUpdateSettings.showOnWatch(context)
 
     // The Stop and Dismissed intents never change, so build them once instead of on every post.
     @Volatile private var stopIntent: PendingIntent? = null

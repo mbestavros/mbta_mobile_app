@@ -64,6 +64,13 @@ class LiveUpdateController(private val context: Context) {
     }
 
     /**
+     * "Stop tracking" in the fork's settings, after a confirmation. Like the notification's Stop.
+     */
+    fun stopNow() {
+        send(LiveUpdateService.ACTION_STOP, null)
+    }
+
+    /**
      * "Undo" after [stop]. Restores the stopped session for [request]: the same anchor, boarding
      * time and start time, so a rider who is already aboard keeps tracking. If the service kept
      * nothing, tracking ends.

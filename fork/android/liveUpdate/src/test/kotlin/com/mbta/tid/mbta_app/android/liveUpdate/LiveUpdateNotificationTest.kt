@@ -50,4 +50,13 @@ class LiveUpdateNotificationTest {
         assertNotEquals(content(state()), content(state(progress = 3)))
         assertNotEquals(content(state()), content(state(), text.copy(text = "Arrives at 10:46 AM")))
     }
+
+    @Test
+    fun `content changes when the watch setting changes, so the notification posts again`() {
+        val target = LiveUpdateDeepLink.Target.StopDetails("/s/place-pktrm")
+        assertNotEquals(
+            LiveUpdateNotification.ongoingContent(state(), text, target, localOnly = false),
+            LiveUpdateNotification.ongoingContent(state(), text, target, localOnly = true),
+        )
+    }
 }

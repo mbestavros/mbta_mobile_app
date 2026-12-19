@@ -23,9 +23,19 @@ internal data class OverlayDecision(
     val choosesDestination: Boolean,
     /** The destination station to pin on upstream's trip map, or null for none. */
     val pinStationId: String?,
+    /**
+     * The tracked-trip chip shows: a trip is tracked and the chip isn't turned off in the fork's
+     * settings ([LiveUpdateSettings.SHOW_CHIP]).
+     */
+    val showsChip: Boolean = false,
 ) {
     companion object {
-        fun from(page: OverlayPage, session: LiveUpdateSession?): OverlayDecision {
+        /** @param chipEnabled the chip's setting ([LiveUpdateSettings.SHOW_CHIP]). */
+        fun from(
+            page: OverlayPage,
+            session: LiveUpdateSession?,
+            chipEnabled: Boolean = true,
+        ): OverlayDecision {
             // An untracked trip on the trip page, or selected on stop details, offers "Track".
             val trackFilter = page.trackableFilter?.takeIf { it.tripId != session?.request?.tripId }
             if (session == null) {
@@ -67,6 +77,7 @@ internal data class OverlayDecision(
                     destinationStationId?.takeIf {
                         onTrackedTripPage && it != pageTargetStationId
                     },
+                showsChip = chipEnabled,
             )
         }
     }

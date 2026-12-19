@@ -5,6 +5,7 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.core.content.edit
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -13,8 +14,9 @@ import java.time.format.DateTimeFormatter
  * Records why tracking ended or reconnected, and why the process died, so that a vanished Live
  * Update can be explained after the fact.
  *
- * Read it with `adb logcat -d -s LiveUpdate:*`, or on a debug build with `adb shell run-as
- * <package> cat shared_prefs/live_update_diagnostics.xml`.
+ * Read it in the fork's settings (Live Update diagnostics), with `adb logcat -d -s LiveUpdate:*`,
+ * or on a debug build with `adb shell run-as <package> cat
+ * shared_prefs/live_update_diagnostics.xml`.
  */
 class LiveUpdateDiagnostics(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -28,6 +30,11 @@ class LiveUpdateDiagnostics(private val context: Context) {
 
     fun entries(): List<String> =
         prefs.getString(KEY_LOG, null)?.split("\n")?.filter { it.isNotEmpty() } ?: emptyList()
+
+    /** Empties the log. Keeps the last exit time, so old process exits aren't recorded again. */
+    fun clear() {
+        prefs.edit { remove(KEY_LOG) }
+    }
 
     /** Records process exits since the last check. [sessionSaved] means tracking was active. */
     fun recordProcessExits(sessionSaved: Boolean) {

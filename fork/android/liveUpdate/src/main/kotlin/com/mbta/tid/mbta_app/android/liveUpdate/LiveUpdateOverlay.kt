@@ -82,6 +82,7 @@ import com.mbta.tid.mbta_app.android.R
 import com.mbta.tid.mbta_app.android.component.LiveIcon
 import com.mbta.tid.mbta_app.android.component.RoutePill
 import com.mbta.tid.mbta_app.android.component.RoutePillType
+import com.mbta.tid.mbta_app.android.forkSettings.ForkSettingsStore
 import com.mbta.tid.mbta_app.android.util.Typography
 import com.mbta.tid.mbta_app.android.util.notificationPermissionState
 import com.mbta.tid.mbta_app.map.ColorPalette
@@ -128,11 +129,15 @@ fun LiveUpdateOverlay(
         }
     }
     val context = LocalContext.current
+    val chipEnabled by remember {
+        ForkSettingsStore.get(context).state(LiveUpdateSettings.SHOW_CHIP)
+    }
+        .collectAsState()
 
     if (pendingPermission != null) PermissionRequest(controller)
 
     // The rules (which pill shows, where a chip tap goes, the map pin) are in OverlayDecision.
-    val decision = OverlayDecision.from(page, session)
+    val decision = OverlayDecision.from(page, session, chipEnabled)
     CheckSentLinks(page.onEntryScreen)
     DestinationMapPin(decision.pinStationId)
 
@@ -173,11 +178,14 @@ internal fun LiveUpdateOverlayControls(
     var confirmSwitch by remember { mutableStateOf<TripDetailsPageFilter?>(null) }
     LaunchedEffect(trackFilter) { if (confirmSwitch != trackFilter) confirmSwitch = null }
 
-    val barContent = session?.let { tracked ->
-        LiveUpdatePillModel.trackedRoute(tracked, global)?.let {
-            trackedBarContent(tracked, it, decision)
-        }
-    }
+    val barContent =
+        session
+            ?.takeIf { decision.showsChip }
+            ?.let { tracked ->
+                LiveUpdatePillModel.trackedRoute(tracked, global)?.let {
+                    trackedBarContent(tracked, it, decision)
+                }
+            }
     val trackRoute = trackFilter?.let {
         LiveUpdatePillModel.trackRouteById(page.pageRouteId, global)
     }

@@ -9,6 +9,7 @@ error that starts with `fork:`.
 |---|---|---|
 | Signed release build | `fork/android/release/` | [release/README.md](android/release/README.md) |
 | Live Update for followed trips | `fork/android/liveUpdate/` | [liveUpdate/README.md](android/liveUpdate/README.md) |
+| Fork settings screen | `fork/android/settings/` | [settings/README.md](android/settings/README.md) |
 
 The release docs also cover local setup, one-time GitHub setup, and how to update from upstream.
 
@@ -92,6 +93,10 @@ Lessons from `liveUpdate`'s trip page (`LiveTripLayer`), which hosts upstream's 
   `SentLinks`, so a link that stays pending gets the restart fallback.
 - Tests that build upstream's states by hand only check the fork's reading of them. Prefer a
   contract test that runs real upstream code.
+- Upstream's `MyApplicationTheme` sets no content color: upstream's pages get it from `Scaffold`.
+  A fork screen or layer without a `Scaffold` must provide it (a `Surface` with `contentColor =
+  colorResource(R.color.text)`), or its text is black and unreadable in dark mode. Check new fork
+  UI in dark mode.
 
 ## Planning docs
 Designs, plans and reviews in progress go in `fork/planning/`. When one is done, move it to
@@ -100,7 +105,7 @@ feature READMEs are the current truth. Agents skip the archive unless asked.
 
 ## CI
 All three fork workflows run the same code check, `fork/android/ci/check.sh`: the fork format check,
-the `liveUpdate` tests and `lintProdDebug`. Run it locally the same way. Fork sources are in the
+the `liveUpdate` and `settings` tests and `lintProdDebug`. Run it locally the same way. Fork sources are in the
 `main` source set, so one lint variant covers them.
 
 | Workflow | When | What |

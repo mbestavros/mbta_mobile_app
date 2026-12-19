@@ -12,5 +12,5 @@ cd "$(dirname "$0")/../../.."
 
 ./gradlew --init-script fork/android/fork.init.gradle "$@" \
   :spotlessForkKotlinCheck \
-  :androidApp:testProdDebugUnitTest --tests '*liveUpdate*' \
+  :androidApp:testProdDebugUnitTest --tests '*liveUpdate*' --tests '*forkSettings*' \
   :androidApp:lintProdDebug

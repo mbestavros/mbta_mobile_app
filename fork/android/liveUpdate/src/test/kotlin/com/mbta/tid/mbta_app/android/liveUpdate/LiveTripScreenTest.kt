@@ -44,6 +44,7 @@ import com.mbta.tid.mbta_app.analytics.Analytics
 import com.mbta.tid.mbta_app.analytics.MockAnalytics
 import com.mbta.tid.mbta_app.android.MyApplicationTheme
 import com.mbta.tid.mbta_app.android.R
+import com.mbta.tid.mbta_app.android.forkSettings.ForkSettingsActivity
 import com.mbta.tid.mbta_app.android.state.subscribeToAlerts
 import com.mbta.tid.mbta_app.android.util.SettingsCache
 import com.mbta.tid.mbta_app.model.Direction
@@ -598,6 +599,30 @@ class LiveTripScreenTest {
             LiveUpdateService.ACTION_STOP_UNDOABLE,
             shadowOf(RuntimeEnvironment.getApplication()).nextStartedService?.action,
         )
+    }
+
+    @Test
+    fun `the status card menu opens the fork's settings`() {
+        renderStatus(LiveUpdateSession(f.request))
+        val app = shadowOf(RuntimeEnvironment.getApplication())
+        app.clearNextStartedActivities()
+
+        compose
+            .onNodeWithContentDescription(string(R.string.live_update_card_options))
+            .performClick()
+        compose
+            .onNodeWithText(string(R.string.live_update_card_settings))
+            .assertHasClickAction()
+            .assertIsEnabled()
+            .performClick()
+        compose.waitForIdle()
+
+        assertEquals(
+            ForkSettingsActivity::class.java.name,
+            app.nextStartedActivity?.component?.className,
+        )
+        // The menu closes.
+        compose.onNodeWithText(string(R.string.live_update_card_settings)).assertDoesNotExist()
     }
 
     @Test

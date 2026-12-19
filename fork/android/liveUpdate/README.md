@@ -11,7 +11,8 @@ notification with a progress bar.
   map only open the trip page. If another trip is tracked, a dialog asks first, and the new trip
   replaces it.
 - While a trip is tracked, the tracked-trip chip shows on every screen of the app, the pages of
-  other trips too (there the "Track this trip" pill sits above it). It is a pill in the tracked
+  other trips too (there the "Track this trip" pill sits above it). It can be turned off in the
+  fork's settings (see "Settings" below). It is a pill in the tracked
   route's colors, and shows the trip's status as the Live Update does ("4 min to Harvard", "ETA
   6:01 PM · 19 min ride"), with a chevron. The Live Update's progress fills the pill with a darker
   shade of the route color.
@@ -36,8 +37,8 @@ notification with a progress bar.
   one line, and each value keeps its full line height when it shrinks to fit, so the card keeps
   one height while the trip is under way. Tap a later stop in upstream's list, or its pin on the map: a menu offers
   "Set as destination" (or "Clear destination" on the current destination) and "View stop
-  details". The card's ⋯ button holds "Clear destination" (with a destination) and "Stop
-  tracking". While riding, neither offers "Clear destination": without a destination, tracking
+  details". The card's ⋯ button holds "Clear destination" (with a destination), "Stop
+  tracking" and "Settings" (the fork's settings screen). While riding, neither offers "Clear destination": without a destination, tracking
   ends once the vehicle has left the boarding stop, so clearing it would end tracking with no
   warning. Tap another stop to change it, or stop tracking. "Stop tracking" shows a snackbar with
   Undo, which restores the stopped session (its boarding stop, destination, ride time and start
@@ -86,10 +87,25 @@ notification with a progress bar.
 - `LiveUpdateDiagnostics` logs why each session ended or reconnected, and why the process died
   (`ApplicationExitInfo`). Each `finish` entry also has the session's traffic counts
   (`LiveUpdateStats`: minutes, socket frames, prediction and vehicle messages, reconnects,
-  notification posts). Use them to judge the radio cost. Read it with `adb logcat -d -s LiveUpdate:*`, or on a debug build with
+  notification posts). Use them to judge the radio cost. Read it in the fork's settings (Live
+  Update diagnostics, with Share and Clear), with `adb logcat -d -s LiveUpdate:*`, or on a debug build with
   `adb shell run-as com.mbta.tid.mbta_app.staging cat shared_prefs/live_update_diagnostics.xml`.
 - The service posts the notification again only when its content changes. Each post also goes to
-  connected watches.
+  connected watches, unless "Show on watch" is off in the fork's settings (`setLocalOnly`). The
+  setting is part of the notification's content, so a change posts again at the next update.
+
+## Settings
+`LiveUpdateSettings.kt` adds a Live Updates section to the fork's settings screen
+(`fork/android/settings/`). `LiveUpdateInitializer` registers it. Values are in the settings
+feature's `ForkSettingsStore`.
+
+| Item | What it does |
+|---|---|
+| Show the tracked trip in the app | On by default. Off: `OverlayDecision.showsChip` is false and the chip doesn't show. "Track this trip" still shows. The notification still opens the trip, but while you wait it opens stop details, and the chip is the only way to the fork's trip page then. So with the chip off, a destination can be picked only after boarding, when the notification opens the trip page. |
+| Show on watch | On by default. Off: every Live Update notification is `setLocalOnly`. |
+| Notification settings | Android's page for the `live_updates` channel (lock screen, status bar, sound). The fork doesn't copy these. |
+| Live Update diagnostics | A page with the `LiveUpdateDiagnostics` log, newest first, selectable, with Share (plain text) and Clear. Clear keeps the last process exit time, so old exits aren't logged again. |
+| Stop tracking | Shown only while a trip is tracked. Asks first, then stops like the notification's Stop (no Undo). On a cold start from the launcher shortcut, the controller may not be in Koin yet; the row is left out then, and nothing is tracked anyway. |
 
 ## Visual design
 The rules the controls follow. The history of how they got here is in
@@ -148,7 +164,7 @@ The feature does not change upstream. Everything is in this folder:
 |---|---|
 | `src/main/AndroidManifest.xml` | The loader adds it to each variant with the variant API |
 | `feature.gradle` | Adds `androidx.core` for `ProgressStyle`, and Robolectric and Compose UI test for the unit tests |
-| `LiveUpdateInitializer` | A content provider that starts the feature after `Application.onCreate` |
+| `LiveUpdateInitializer` | A content provider that starts the feature after `Application.onCreate`, and registers the settings section at once |
 | `TripPage` | Reads the map and trip details view models to find the open trip page. It uses the trip details `context`, not `following`, which turns off when you move the map. |
 | `LiveUpdateOverlayInstaller` | Adds the tracked-trip bar and the "Track this trip" button above `MainActivity`'s content |
 | `LiveUpdateDeepLink` | Opens the trip: stop details with the app's stop deep link, as an `ACTION_VIEW` intent to `MainActivity`, or the trip page with a `LiveTripLayer.ACTION_OPEN` intent to `MainActivity` |
@@ -157,8 +173,8 @@ The feature does not change upstream. Everything is in this folder:
 | `LiveTripStopFilter` | `TripStopsMapViewModel` wraps the page's `MapViewModel` so `HomeMapView` gets a `TripStopsLayerManager`. After each `addLayers` with `StopLayerGenerator.State.TripDetails`, it sets each stop layer's filter to upstream's generated filter and the trip's station IDs. Before the trip's stops load, it changes nothing. |
 | `LiveTripPageLifecycle` | Each trip page's own `LifecycleOwner`, provided as `LocalLifecycleOwner` around the page. It follows `MainActivity`'s and is destroyed when the page leaves, so whatever waits for ON_DESTROY (Mapbox's view annotations) lets go of the closed page. |
 | `LiveTripDestination` | `destinationFor` maps a tapped station to the trip's first visit after boarding that the vehicle hasn't reached, and `StopActionSheet` is the "Set as destination" / "View stop details" menu. `LiveTripRoute` opens it for a tap on a list row or a map pin. |
-| `LiveTripStatusCard` | The status card on the fork's trip page: facts (`cardSummary`, from the `LiveTripCardFacts` catalog: a primary sentence and two secondary cells) and the progress track, the promoted-notification warning, and a ⋯ menu with "Clear destination" and "Stop tracking". |
-| `OverlayDecision` | The overlay's rules as a pure function of the page and the session: which pills show, where a chip tap goes, and the map pin. `LiveUpdateOverlayControls` draws them. |
+| `LiveTripStatusCard` | The status card on the fork's trip page: facts (`cardSummary`, from the `LiveTripCardFacts` catalog: a primary sentence and two secondary cells) and the progress track, the promoted-notification warning, and a ⋯ menu with "Clear destination", "Stop tracking" and "Settings". |
+| `OverlayDecision` | The overlay's rules as a pure function of the page, the session and the chip setting: which pills show, where a chip tap goes, and the map pin. `LiveUpdateOverlayControls` draws them. |
 | `LiveUpdateProgress` | The progress bar's segments, points and tracker rule, shared by the notification's `ProgressStyle` and the status card |
 | `ExpressiveMotion` | Material 3 Expressive springs and the press shape morph for the fork's controls |
 | `LiveUpdateMapPin` | Adds a Mapbox layer to the map's style for the destination pin |

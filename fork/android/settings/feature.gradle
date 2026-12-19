@@ -1,0 +1,44 @@
+// Fork settings feature. Applied to :androidApp by fork/android/fork.init.gradle.
+// Code, res and the manifest (activity, initializer) are in src/main/. See README.md.
+
+def components = project.extensions.getByName('androidComponents')
+
+// BuildConfig.FORK_COMMIT: the git commit of the build, for the About section. Lazy, so it reads
+// git only when BuildConfig is generated. "unknown" outside a git checkout.
+def commit = project.providers.exec {
+    commandLine 'git', 'rev-parse', '--short=8', 'HEAD'
+    workingDir project.rootDir
+    ignoreExitValue = true
+}.standardOutput.asText.map { it.trim() ?: 'unknown' }
+
+forkExpect('settings: commit field')
+components.onVariants(components.selector().all()) { variant ->
+    // An applied script can't import AGP classes, so load BuildConfigField from AGP's own loader.
+    def fieldClass = variant.class.classLoader
+        .loadClass('com.android.build.api.variant.BuildConfigField')
+    def constructor = fieldClass.getConstructor(String, Serializable, String)
+    variant.buildConfigFields.put('FORK_COMMIT', commit.map {
+        constructor.newInstance('String', "\"$it\"".toString(),
+                'Git commit of this build (fork settings)')
+    })
+    forkDone('settings: commit field')
+}
+
+// Compose UI tests on Robolectric (src/test), as in liveUpdate/feature.gradle. Listed here too so
+// this feature's tests don't depend on another feature's build file. Gradle adds each one once.
+def libs = project.extensions.getByType(VersionCatalogsExtension).named('libs')
+['compose-bom', 'compose-ui-test-junit4'].each { alias ->
+    if (!libs.findLibrary(alias).present) {
+        throw new GradleException("fork: settings needs '${alias}' in gradle/libs.versions.toml")
+    }
+}
+project.dependencies.add('testImplementation',
+        project.dependencies.platform(libs.findLibrary('compose-bom').get()))
+project.dependencies.add('testImplementation', libs.findLibrary('compose-ui-test-junit4').get())
+project.dependencies.add('testImplementation', 'org.robolectric:robolectric:4.16.1')
+
+forkExpect('settings: unit test resources')
+components.finalizeDsl { android ->
+    android.testOptions.unitTests.includeAndroidResources = true
+    forkDone('settings: unit test resources')
+}

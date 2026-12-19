@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.mbta.tid.mbta_app.android.R
+import com.mbta.tid.mbta_app.android.forkSettings.ForkSettingsActivity
 import com.mbta.tid.mbta_app.android.util.Typography
 import com.mbta.tid.mbta_app.android.util.modifiers.haloContainer
 
@@ -324,7 +325,8 @@ internal val ShownLabel = SemanticsPropertyKey<String>("ShownLabel")
 
 /**
  * The card's rarely used actions, behind a ⋯ (more) button: Clear destination (with a destination
- * that can be cleared, see [clearableDestinationName]) and Stop tracking, which offers Undo.
+ * that can be cleared, see [clearableDestinationName]), Stop tracking, which offers Undo, and the
+ * fork's settings.
  */
 @Composable
 private fun OptionsMenu(
@@ -334,6 +336,7 @@ private fun OptionsMenu(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val textColor = colorResource(R.color.text)
+    val context = LocalContext.current
     Box {
         IconButton(onClick = { expanded = true }) {
             Icon(
@@ -364,6 +367,11 @@ private fun OptionsMenu(
             MenuItem(stringResource(R.string.live_update_card_stop), textColor) {
                 expanded = false
                 onStop()
+            }
+            // The fork's settings screen, which has the Live Update settings.
+            MenuItem(stringResource(R.string.live_update_card_settings), textColor) {
+                expanded = false
+                context.startActivity(ForkSettingsActivity.intent(context))
             }
         }
     }

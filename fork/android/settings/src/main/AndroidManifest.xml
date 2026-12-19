@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Not exported: the launcher shortcut starts it as the app. -->
+        <activity
+            android:name="com.mbta.tid.mbta_app.android.forkSettings.ForkSettingsActivity"
+            android:exported="false"
+            android:label="@string/fork_settings_title" />
+
+        <provider
+            android:name="com.mbta.tid.mbta_app.android.forkSettings.ForkSettingsInitializer"
+            android:authorities="${applicationId}.fork-settings-init"
+            android:exported="false" />
+    </application>
+</manifest>
